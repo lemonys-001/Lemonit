@@ -3,7 +3,19 @@
 **A free, local-first video & photo editor with on-device AI that runs entirely in your browser.**
 No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
 
+> **v1.2** fixes the **mobile preview** (a reserved GLSL word broke the shader on phone GPUs), recovers from GPU resets, and adds a **Linux install script** plus **.deb / .rpm / AppImage / tar.gz**, **Windows installers** and **macOS .dmg** builds.
+>
 > **v1.1** adds a full **photo editor** (adjust, crop, looks, AI cutout & auto-enhance, PNG/JPEG/WebP export), **auto color** for video, smoother **object tracking**, a refined **mobile/touch** experience, and an **Android APK** that works offline and checks for updates in-app.
+
+### 🐧 Install on Linux
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lemonys-001/Lemonit/main/install.sh | bash
+```
+
+Detects your CPU, picks `.deb` / `.rpm` / AppImage / tarball, verifies the SHA-256,
+and adds a menu entry plus a `lemonit` command. No root needed for the portable
+formats. `./install.sh --uninstall` removes it. See [Desktop apps](docs/desktop.md).
 
 ### 🌐 Live app & docs
 
@@ -97,6 +109,9 @@ npm run test:serve    # 16 tests: desktop lemonit:// protocol handler (MIME, tra
 npm run test:photo    # 55 tests: photo geometry, histogram/auto-color, tracking, photo store
 npm run test:update   # 26 tests: native version compare + GitHub update check (mocked)
 npm run test:native   # 31 tests: Android file saving (chunking, base64, fallback)
+npm run test:gpu      # 33 tests: GLSL ES portability lint + context fallback ladder
+npm run test:installers  # 125 tests: .deb/.tar.gz via dpkg-deb + RPM spec + NSIS script
+npm run test:installsh   # 26 tests: install.sh end-to-end against a fixture server
 ```
 
 ### Regenerate PWA icons
@@ -116,11 +131,11 @@ microphone all work — with **no network port and no backend**.
 
 ### Supported targets
 
-| OS | x86_64 | x86 (32-bit) | ARM64 | ARM32 |
-|----|:------:|:------------:|:-----:|:-----:|
-| Windows | ✅ | ✅ | ✅ | — |
-| Linux | ✅ | — | ✅ | ✅ |
-| macOS | ✅ | — | ✅ | — |
+| OS | x86_64 | x86 (32-bit) | ARM64 | ARM32 | Formats |
+|----|:------:|:------------:|:-----:|:-----:|---------|
+| Windows | ✅ | ✅ | ✅ | — | `-setup.exe` installer, portable `.zip` |
+| Linux | ✅ | — | ✅ | ✅ | `.deb`, `.rpm`, `.AppImage`, `.tar.gz`, `.zip` |
+| macOS | ✅ | — | ✅ | — | `.dmg`, `.zip` |
 
 Eight targets total. The empty cells don't exist: Chromium/Electron never
 produced Windows-on-ARM32, 32-bit-x86 Linux, or 32-bit/ARM32 macOS builds.
@@ -133,7 +148,12 @@ npm run build                 # web build -> dist/
 npm run icons:desktop         # icon.png / icon.ico / icon.icns
 npm run desktop:stage         # packages all 8 targets into desktop-out/
 npm run desktop:collect       # zips + raw .wasm + SHA256SUMS -> release-assets/
+npm run desktop:installers    # .deb / .rpm / AppImage / tar.gz / Windows setup.exe
 ```
+
+`desktop:installers` skips formats whose host tool is missing (`rpmbuild`,
+`makensis`, `appimagetool`), so it runs anywhere. macOS `.dmg` images are built on
+a macOS runner with `hdiutil`.
 
 `@electron/packager` cross-packages every target from one machine (it downloads
 prebuilt Chromium+Node runtimes; no native compilation, no wine). To build a

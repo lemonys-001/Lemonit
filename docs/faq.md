@@ -43,9 +43,34 @@ will remove locally stored projects, so export important work.
 
 ## Troubleshooting {#troubleshooting}
 
-**The preview is black / "WebGL2 required".**
-Your browser or GPU driver lacks WebGL2. Update the browser, enable hardware
-acceleration, or try Chrome/Edge. The desktop app bundles a known-good Chromium.
+### "WebGL unavailable" on a phone, but WebGL test sites work {#mobile-webgl}
+
+Fixed in **v1.2.0** — update (or hard-refresh) and the preview will work. The
+compositor shader declared a variable called `half`, which is a *reserved word*
+in GLSL ES 3.00. Desktop drivers accepted it; many phone GPUs rejected the
+shader, so the renderer failed to start and the app blamed WebGL even though
+WebGL itself was fine. Every shader is now linted for reserved words in CI.
+
+If you still see a GPU message, the preview area now shows the **real** reason
+and the GPU name, with a **Retry** button:
+
+- *"The graphics context was lost"* — the OS reclaimed the GPU (common when
+  switching apps). It usually restores itself; Retry rebuilds the canvas.
+- *"The browser refused a WebGL2 context"* — hardware acceleration is off or the
+  driver is blocklisted. Check `chrome://gpu`, enable hardware acceleration, and
+  update Chrome / Android System WebView.
+- *"Shader … was rejected by the GPU driver"* — press **Technical details** and
+  report it with the GPU name; the editor already retries with a
+  compatibility variant automatically.
+
+Only the live preview needs the GPU — importing, editing and exporting still
+work.
+
+**The preview is black.**
+See [the GPU section above](#mobile-webgl) — the preview area now names the exact
+cause. If the context was lost it recovers on its own or with Retry; if WebGL2 is
+genuinely missing, update the browser or use the desktop app, which bundles a
+known-good Chromium.
 
 **Export is very slow.**
 The wasm engine is single-threaded. Use **Auto** engine (WebCodecs when

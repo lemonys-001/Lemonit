@@ -1,7 +1,7 @@
 {
   "name": "lemonit",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Lemonit \u2014 a free, local-first video & photo editor PWA with on-device AI. No backend, no accounts, no watermark.",
   "type": "module",
   "scripts": {
@@ -17,6 +17,8 @@
     "test:update": "node scripts/test-update.mjs",
     "test:native": "node scripts/test-native-file.mjs",
     "test:gpu": "node scripts/test-gpu.mjs",
+    "test:installers": "node scripts/test-installers.mjs",
+    "test:installsh": "node scripts/test-install-script.mjs",
     "test:wasm": "node scripts/test-wasm.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "icons:desktop": "node scripts/make-desktop-icons.mjs",
@@ -24,7 +26,8 @@
     "android:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "desktop:stage": "node scripts/make-desktop-icons.mjs && node scripts/package-desktop.mjs",
-    "desktop:collect": "node scripts/collect-release.mjs"
+    "desktop:collect": "node scripts/collect-release.mjs",
+    "desktop:installers": "node scripts/package-installers.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
