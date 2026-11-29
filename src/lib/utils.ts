@@ -62,7 +62,18 @@ export function rgbToHex(r: number, g: number, b: number): string {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
+/**
+ * Save a rendered file. On web/desktop this is a normal browser download; in the
+ * Android app the WebView has no download handler, so it is written to device
+ * storage via the Filesystem plugin (see lib/nativeFile.ts).
+ */
 export function downloadBlob(blob: Blob, filename: string) {
+  const native = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
+    .Capacitor?.isNativePlatform?.();
+  if (native) {
+    void import('./nativeFile').then((m) => m.saveBlobNative(blob, filename)).catch(() => undefined);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

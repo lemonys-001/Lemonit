@@ -14,13 +14,21 @@
     "test:store": "node scripts/test-store.mjs",
     "test:serve": "node scripts/test-serve.mjs",
     "test:photo": "node scripts/test-photo.mjs",
+    "test:update": "node scripts/test-update.mjs",
+    "test:native": "node scripts/test-native-file.mjs",
     "test:wasm": "node scripts/test-wasm.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "icons:desktop": "node scripts/make-desktop-icons.mjs",
+    "icons:android": "node scripts/make-android-icons.mjs",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "desktop:stage": "node scripts/make-desktop-icons.mjs && node scripts/package-desktop.mjs",
     "desktop:collect": "node scripts/collect-release.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
     "@ffmpeg/core": "0.12.10",
     "@ffmpeg/ffmpeg": "0.12.15",
     "@ffmpeg/util": "0.12.2",
@@ -36,6 +44,7 @@
     "zustand": "^5.0.10"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "@electron/packager": "^20.3.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

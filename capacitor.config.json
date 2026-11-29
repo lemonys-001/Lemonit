@@ -1,0 +1,11 @@
+{
+  "appId": "com.lemonit.app",
+  "appName": "Lemonit",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0b0d10"
+  }
+}

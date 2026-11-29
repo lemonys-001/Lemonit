@@ -1,11 +1,18 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 // Lemonit is a fully static, local-first PWA. `base: './'` keeps it deployable
 // under any sub-path (GitHub Pages, IPFS, a plain static server, ...).
 export default defineConfig({
   base: './',
+  define: {
+    // Bundled app version, used by the native (APK) update checker.
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [
     react(),
     VitePWA({

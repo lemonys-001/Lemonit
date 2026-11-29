@@ -18,6 +18,9 @@ electron/build/
 # copied from node_modules by `npm install` (scripts/copy-ffmpeg.mjs)
 public/ffmpeg/
 
+# Capacitor copies dist into the Android project on `cap sync`; regenerated in CI.
+android/app/src/main/assets/public/
+
 # logs / OS noise
 *.log
 .DS_Store

@@ -14,6 +14,7 @@ import { Onboarding } from './components/Onboarding';
 import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
 import { PhotoApp } from './components/photo/PhotoApp';
+import { UpdateBanner } from './components/UpdateBanner';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useAutosave } from './hooks/useAutosave';
@@ -144,6 +145,7 @@ export default function App() {
       </>)}
 
       <ContextMenu />
+      <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}
       {ui.showOnboarding && <Onboarding />}

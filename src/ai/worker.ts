@@ -11,6 +11,27 @@ env.useBrowserCache = true;
 // We are already inside a dedicated worker; don't spawn another proxy worker.
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.proxy = false;
 
+/**
+ * Cache-first fetch for small auxiliary assets (e.g. TTS speaker embeddings).
+ * Model weights are handled by transformers' own browser cache; this covers the
+ * plain fetches so they also work offline in the native APK, where there is no
+ * service worker to intercept them.
+ */
+async function cachedFetch(url: string): Promise<Response> {
+  const canCache = typeof caches !== 'undefined';
+  if (canCache) {
+    try {
+      const cache = await caches.open('lemonit-ai-assets');
+      const hit = await cache.match(url);
+      if (hit) return hit;
+      const res = await fetch(url);
+      if (res.ok) await cache.put(url, res.clone());
+      return res;
+    } catch { /* fall through to network */ }
+  }
+  return fetch(url);
+}
+
 type Msg = { id: number; type: string; [key: string]: any };
 const post = (m: Record<string, unknown>, transfer?: Transferable[]) =>
   (self as unknown as Worker).postMessage(m, transfer ?? []);
@@ -114,7 +135,7 @@ async function tts(msg: Msg) {
   let speaker_embeddings: Tensor | undefined;
   if (speakerUrl) {
     try {
-      const res = await fetch(speakerUrl);
+      const res = await cachedFetch(speakerUrl);
       const buf = await res.arrayBuffer();
       speaker_embeddings = new Tensor('float32', new Float32Array(buf), [1, 512]);
     } catch { /* use default voice */ }

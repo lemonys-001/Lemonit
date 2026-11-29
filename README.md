@@ -3,13 +3,14 @@
 **A free, local-first video & photo editor with on-device AI that runs entirely in your browser.**
 No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
 
-> **v1.1** adds a full **photo editor** (adjust, crop, looks, AI cutout & auto-enhance, PNG/JPEG/WebP export), **auto color** for video, smoother **object tracking**, and a refined **mobile/touch** experience.
+> **v1.1** adds a full **photo editor** (adjust, crop, looks, AI cutout & auto-enhance, PNG/JPEG/WebP export), **auto color** for video, smoother **object tracking**, a refined **mobile/touch** experience, and an **Android APK** that works offline and checks for updates in-app.
 
 ### 🌐 Live app & docs
 
 - **Editor:** https://lemonys-001.github.io/Lemonit/
 - **Documentation:** https://lemonys-001.github.io/Lemonit/docs/
-- **Desktop downloads:** https://github.com/lemonys-001/Lemonit/releases
+- **Desktop + Android downloads:** https://github.com/lemonys-001/Lemonit/releases
+- **Android APK:** `Lemonit-<version>.apk` on the [latest release](https://github.com/lemonys-001/Lemonit/releases/latest) — see [Android app](docs/android.md)
 
 The hosted editor serves its `.wasm` engines (FFmpeg, ONNX Runtime, RNNoise)
 statically and works offline after the first load. The documentation site is
@@ -94,6 +95,8 @@ npm run test:graphs   # ↑ plus 22 end-to-end export-graph encodes (transitions
 npm run test:store    # 20 state-machine tests: undo/redo, split, ripple, keyframes, tracks
 npm run test:serve    # 16 tests: desktop lemonit:// protocol handler (MIME, traversal guard, SPA)
 npm run test:photo    # 55 tests: photo geometry, histogram/auto-color, tracking, photo store
+npm run test:update   # 26 tests: native version compare + GitHub update check (mocked)
+npm run test:native   # 31 tests: Android file saving (chunking, base64, fallback)
 ```
 
 ### Regenerate PWA icons
@@ -151,6 +154,42 @@ git push origin v1.0.0
 …or run it manually from the Actions tab (`workflow_dispatch`). macOS builds
 are unsigned — right-click → Open the first launch (or
 `xattr -dr com.apple.quarantine Lemonit.app`).
+
+---
+
+## Android app (offline APK)
+
+Lemonit also ships as a native **Android APK** — the same editor wrapped in a
+Capacitor WebView, with the app **and all three `.wasm` engines bundled inside
+the package**. It needs no server and no connection to edit, render or export.
+
+- **Install:** download `Lemonit-<version>.apk` from the
+  [latest release](https://github.com/lemonys-001/Lemonit/releases/latest), open
+  it on your phone, allow "install unknown apps" once, tap Install.
+  Requires **Android 6.0+ (API 23)**.
+- **Offline:** UI, FFmpeg encode/decode, ONNX Runtime, RNNoise, projects and the
+  documentation are all in the APK. Only the optional AI **model weights**
+  download once, then cache on-device. The web service worker is intentionally
+  disabled in the APK so updates can't be masked by stale caches.
+- **Updates in-app:** the app checks GitHub Releases on launch and shows an
+  *Update available* banner, plus a permanent **`vX.Y.Z · Updates`** chip for
+  manual checks. Download installs over the existing app and keeps your projects.
+- **Exports** are written to **Documents/Lemonit** on the device (media-scanned,
+  so they appear in the gallery), with an app-folder fallback on older Android —
+  the WebView has no browser download handler, so the app saves files natively.
+- **Permissions:** `INTERNET` (models + update check), microphone for voiceover,
+  and legacy storage only on Android 10 and older. No camera, no location.
+
+```bash
+npm run android:apk      # build web app → cap sync → gradlew assembleRelease
+npm run android:sync     # rebuild web assets into android/
+npm run icons:android    # regenerate launcher icons
+npx cap open android     # open in Android Studio
+```
+
+Needs Node 22, **JDK 21** and Android SDK 35. In CI,
+`.github/workflows/android.yml` builds the APK on a `v*` tag (or manual dispatch)
+and attaches it to the matching release. Full guide: [`docs/android.md`](docs/android.md).
 
 ---
 

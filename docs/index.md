@@ -5,8 +5,9 @@ It runs entirely in your browser (or as a desktop app) — no backend, no
 accounts, no uploads, no watermark. Your media never leaves your device.
 
 > **New in v1.1:** a full [photo editor](photo.html), AI photo tools (background
-> removal, auto-enhance), auto color for video, smoother object tracking, and a
-> refined [mobile & touch](mobile.html) experience.
+> removal, auto-enhance), auto color for video, smoother object tracking, a
+> refined [mobile & touch](mobile.html) experience, and an
+> [Android app](android.html) that works offline and updates itself.
 
 > **Try it now:** the editor is hosted at the site root. Open the
 > [editor](../index.html) and start cutting. Install it as an app from the top
@@ -38,6 +39,7 @@ accounts, no uploads, no watermark. Your media never leaves your device.
 | [Exporting](export.html) | Formats, resolutions, engines, social presets |
 | [Shortcuts](shortcuts.html) | Keyboard, mouse and touch reference |
 | [Mobile & touch](mobile.html) | Installing on phones, touch gestures, performance |
+| [Android app](android.html) | Installing the APK, offline use, in-app updates, building it |
 | [Architecture](architecture.html) | How the engine, WebAssembly and workers fit together |
 | [Desktop apps](desktop.html) | Native builds for Windows / Linux / macOS |
 | [FAQ & troubleshooting](faq.html) | Browser support, common issues, privacy |
@@ -55,4 +57,5 @@ accounts, no uploads, no watermark. Your media never leaves your device.
 
 Everything — decoding, editing, encoding, AI — happens locally. The only
 network requests Lemonit ever makes are to **download AI model weights** (once,
-then cached) and to **load the app itself**. See the [FAQ](faq.html#privacy).
+then cached), to **load the app itself**, and — in the Android app — to
+**check for updates**. See the [FAQ](faq.html#privacy).

@@ -2,10 +2,14 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { usePhotoStore } from '../state/photoStore';
+import { isNativeApp } from '../lib/appUpdate';
 import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook, IconVideo, IconPhoto } from './Icons';
 
-/** Hosted documentation (opens in a new tab / the system browser on desktop). */
-const DOCS_URL = 'https://lemonys-001.github.io/Lemonit/docs/';
+/**
+ * Documentation. The native APK bundles the docs so they open offline from the
+ * app package; on web/desktop we use the hosted copy.
+ */
+const DOCS_URL = isNativeApp() ? 'docs/index.html' : 'https://lemonys-001.github.io/Lemonit/docs/';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -46,6 +50,16 @@ export function TopBar() {
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, []);
+
+  /**
+   * Open the docs. In the APK they are bundled, so navigate the WebView to the
+   * local copy (works offline; the back button returns to the editor, which
+   * restores the project from autosave). On web/desktop open the hosted docs.
+   */
+  const openDocs = () => {
+    if (isNativeApp()) window.location.assign(DOCS_URL);
+    else window.open(DOCS_URL, '_blank', 'noopener');
+  };
 
   const install = async () => {
     if (installEvt) {
@@ -97,7 +111,7 @@ export function TopBar() {
         <button className="icon-btn" onClick={() => setUI({ showProjects: true })} title="Projects"><IconFolder /></button>
         <button className="icon-btn" onClick={() => setUI({ showModelManager: true })} title="AI models"><IconChip /></button>
         <button className="icon-btn" onClick={() => setUI({ showShortcuts: true })} title="Shortcuts (?)"><IconKeyboard /></button>
-        <button className="icon-btn" onClick={() => window.open(DOCS_URL, '_blank', 'noopener')} title="Documentation"><IconBook /></button>
+        <button className="icon-btn" onClick={openDocs} title="Documentation"><IconBook /></button>
       </div>
       <button className="icon-btn" onClick={toggleTheme} title="Toggle theme">{theme === 'dark' ? <IconSun /> : <IconMoon />}</button>
       {!installed && (

@@ -41,12 +41,14 @@ jobs:
       - name: Type-check + build web app
         run: npm run build
 
-      - name: Run engine + store + photo + desktop-handler tests
+      - name: Run engine + store + photo + update + desktop-handler tests
         run: |
           npm run test:store
           npm run test:serve
           npm run test:photo
           npm run test:graphs
+          npm run test:update
+          npm run test:native
 
       - name: Generate desktop icons
         run: node scripts/make-desktop-icons.mjs
@@ -93,9 +95,24 @@ jobs:
           > macOS are not produced by Chromium/Electron, so those cells don't
           > exist. Every target that *can* exist is built above (8 total).
 
+          ### Android APK (offline)
+          `Lemonit-<version>.apk` is a native Android shell that bundles the whole
+          editor — **works fully offline** (editing, export and AI all run on-device;
+          only the optional AI model downloads need a connection the first time).
+          Install it by opening the APK on your phone (allow "install unknown apps").
+          The app has a built-in **update checker**: tap the `vX.Y.Z · Updates` chip
+          (or wait for the launch banner) to check GitHub for a newer APK and download it.
+
           ### Web / self-host
           `Lemonit-<version>-web.zip` is the static PWA — serve it from any HTTPS
           static host. Works in Chrome/Edge 113+, Safari 16.4+, Firefox 130+.
+
+          ### What's new in 1.1
+          - **Photo editor**: adjustments, RGB curves, crop/straighten, looks,
+            histogram Auto, AI background removal + auto-enhance, PNG/JPEG/WebP export.
+          - **Video AI**: Auto Color, smoothed object tracking with overlay followers.
+          - **Mobile**: touch-first photo layout and responsive video UI.
+          - **Android**: offline APK with in-app updates.
 
           ### WebAssembly modules
           Raw `.wasm` engines are attached for reuse:
