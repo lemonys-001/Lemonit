@@ -165,21 +165,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.tag.outputs.name }}"
-          # Ensure the tag exists (workflow_dispatch runs from a branch).
-          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
-            git tag "$TAG" "$GITHUB_SHA"
+          # Ensure the tag exists on the remote (workflow_dispatch runs from a
+          # branch, and checkout does not fetch tags). Ask the remote, not the
+          # local clone, so an existing tag is never re-pushed.
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            git tag -f "$TAG" "$GITHUB_SHA"
             git push origin "refs/tags/$TAG"
           fi
           # Idempotent: update an existing release, otherwise create it.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "Lemonit $TAG" --notes-file RELEASE_BODY.md
-          else
-            gh release create "$TAG" \
-              --title "Lemonit $TAG" \
-              --notes-file RELEASE_BODY.md \
-              release-assets/*
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Lemonit $TAG" --notes-file RELEASE_BODY.md \
+              || echo "::warning title=Release::create raced with another job; continuing"
           fi
+          gh release edit "$TAG" --title "Lemonit $TAG" --notes-file RELEASE_BODY.md
+          # Upload one asset at a time with retries: a single transient failure
+          # must not lose the other ~30 files.
+          failed=0
+          for f in release-assets/*; do
+            ok=0
+            for attempt in 1 2 3; do
+              if gh release upload "$TAG" "$f" --clobber; then ok=1; break; fi
+              echo "::warning title=Upload retry::$(basename "$f") attempt $attempt"
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error title=Upload failed::$(basename "$f")"
+              failed=1
+            fi
+          done
+          [ "$failed" -eq 0 ] || exit 1
 
       - name: Upload build artifacts (fallback)
         if: always()

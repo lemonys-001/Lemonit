@@ -16,7 +16,7 @@
 import { mkdir, readdir, writeFile, readFile, copyFile, chmod, symlink, rm, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
@@ -46,7 +46,21 @@ const has = (bin) => {
   try { execFileSync('sh', ['-c', `command -v ${bin}`], { stdio: 'ignore' }); return true; }
   catch { return false; }
 };
-const run = (bin, args, opts = {}) => execFileSync(bin, args, { stdio: 'inherit', ...opts });
+/**
+ * Run a packaging tool, echoing its output and keeping the tail in the thrown
+ * error. CI logs are not always retrievable, so the reason has to travel with
+ * the error into the workflow annotation.
+ */
+const run = (bin, args, opts = {}) => {
+  const r = spawnSync(bin, args, { encoding: 'utf8', ...opts });
+  if (r.stdout) process.stdout.write(r.stdout);
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.error) throw new Error(`${bin}: ${r.error.message}`);
+  if (r.status !== 0) {
+    const tail = `${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).filter(Boolean).slice(-10).join(' | ');
+    throw new Error(`${bin} exited ${r.status}: ${tail}`);
+  }
+};
 const quiet = (bin, args, opts = {}) => execFileSync(bin, args, { encoding: 'utf8', ...opts });
 
 async function copyTree(src, dest) {
@@ -437,7 +451,7 @@ async function main() {
           const n = await fn(t);
           if (n) { made.push(n); console.log('built', n); }
         } catch (e) {
-          console.log(`::error title=${key} ${t.arch} failed::${(e.message || '').split('\n')[0]}`);
+          console.log(`::error title=${key} ${t.arch} failed::${(e.message || '').replace(/\n/g, ' ').slice(0, 900)}`);
           if (process.env.STRICT_INSTALLERS === '1') throw e;
         }
       }
@@ -446,7 +460,7 @@ async function main() {
         const n = await buildNsis(t);
         if (n) { made.push(n); console.log('built', n); }
       } catch (e) {
-        console.log(`::error title=nsis ${t.arch} failed::${(e.message || '').split('\n')[0]}`);
+        console.log(`::error title=nsis ${t.arch} failed::${(e.message || '').replace(/\n/g, ' ').slice(0, 900)}`);
         if (process.env.STRICT_INSTALLERS === '1') throw e;
       }
     }
