@@ -106,7 +106,7 @@ jobs:
           ### Linux — one-line install
 
           ```bash
-          curl -fsSL https://raw.githubusercontent.com/lemonys-001/Lemonit/main/install.sh | bash
+          curl -fsSL https://raw.githubusercontent.com/lemonys-001/Lemonit/${{ steps.tag.outputs.name }}/install.sh | bash
           ```
 
           The script detects your CPU, picks the best format (`.deb` on

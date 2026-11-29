@@ -10,7 +10,8 @@ web build wrapped in Electron. Grab the latest from
 curl -fsSL https://raw.githubusercontent.com/lemonys-001/Lemonit/main/install.sh | bash
 ```
 
-Or from a clone: `./install.sh`. The script:
+Or from a clone: `./install.sh`. Swap `main` for a release tag (e.g. `v1.2.0`) to
+pin a version. The script:
 
 1. detects your CPU (x86_64, aarch64, armv7l),
 2. picks the best package for your system — `.deb` on Debian/Ubuntu, `.rpm` on

@@ -17,6 +17,10 @@ Detects your CPU, picks `.deb` / `.rpm` / AppImage / tarball, verifies the SHA-2
 and adds a menu entry plus a `lemonit` command. No root needed for the portable
 formats. `./install.sh --uninstall` removes it. See [Desktop apps](docs/desktop.md).
 
+> Replace `main` with a release tag (e.g. `v1.2.0`) to pin the installer to a
+> specific version.
+
+
 ### 🌐 Live app & docs
 
 - **Editor:** https://lemonys-001.github.io/Lemonit/
