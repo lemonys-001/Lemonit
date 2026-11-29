@@ -214,7 +214,9 @@ export function rpmSpec({ arch, version }) {
     `Summary: ${DESCRIPTION}`,
     'License: MIT',
     'URL: https://github.com/lemonys-001/Lemonit',
-    `BuildArch: ${arch}`,
+    // NB: no BuildArch line. Naming a foreign architecture there makes rpmbuild
+    // refuse with "No compatible architectures found for build"; the package
+    // architecture comes from --target instead.
     'AutoReqProv: no',
     'Requires: gtk3, nss, libXScrnSaver, libXtst, xdg-utils, at-spi2-atk, libuuid, libsecret, alsa-lib',
     '',
@@ -275,7 +277,8 @@ async function buildRpm(t) {
     '-bb', spec,
     '--define', `_topdir ${top}`,
     '--define', `_lemonit_stage ${stage}`,
-    '--target', arch,
+    // Standard RPM target triplet; a bare arch is not always recognised.
+    '--target', `${arch}-redhat-linux`,
     '--quiet',
   ]);
   // rpmbuild nests the result under RPMS/<arch>/

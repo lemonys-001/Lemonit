@@ -10,9 +10,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag / release name (e.g. v1.0.0)'
+        description: 'Tag / release name (e.g. v1.2.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.2.0'
+      targets:
+        description: 'Space-separated desktop targets to build (empty = all 8)'
+        required: false
+        default: ''
+      publish:
+        description: 'Attach assets to the GitHub Release'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -48,8 +57,8 @@ jobs:
       - name: Generate desktop icons
         run: node scripts/make-desktop-icons.mjs
 
-      - name: Package desktop apps (all targets)
-        run: node scripts/package-desktop.mjs
+      - name: Package desktop apps
+        run: node scripts/package-desktop.mjs ${{ inputs.targets }}
         env:
           # @electron/get downloads prebuilt runtimes from GitHub releases.
           ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
@@ -77,6 +86,7 @@ jobs:
 
       - name: Determine release tag
         id: tag
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "name=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
@@ -85,6 +95,7 @@ jobs:
           fi
 
       - name: Write release notes
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
           cat > RELEASE_BODY.md <<'EOF'
           ## Lemonit ${{ steps.tag.outputs.name }}
@@ -161,6 +172,7 @@ jobs:
           EOF
 
       - name: Publish GitHub Release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

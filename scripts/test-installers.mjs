@@ -123,7 +123,7 @@ console.log('\n— generated RPM spec —');
 const { rpmSpec, nsisScript } = await import(`file://${SCRIPT}`);
 for (const [arch, rpmArch] of [['x64', 'x86_64'], ['arm64', 'aarch64'], ['armv7l', 'armv7hl']]) {
   const spec = rpmSpec({ arch: rpmArch, version: '1.2.0' });
-  ok(`${arch} spec targets ${rpmArch}`, new RegExp(`^BuildArch: ${rpmArch}$`, 'm').test(spec));
+  ok(`${arch} spec omits BuildArch (cross-build refuses it)`, !/^BuildArch:/m.test(spec));
   ok(`${arch} spec copies the staged payload in %install`, /cp -a %\{_lemonit_stage\}\/\. %\{buildroot\}\//.test(spec));
   ok(`${arch} spec disables debuginfo`, /%define debug_package %\{nil\}/.test(spec));
   ok(`${arch} spec disables post-install stripping`, /%define __os_install_post %\{nil\}/.test(spec));
