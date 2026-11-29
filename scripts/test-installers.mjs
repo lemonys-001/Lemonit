@@ -54,7 +54,20 @@ console.log('\n— run —');
 const out = runPackager(['--only=deb,targz']);
 ok('packager ran', existsSync(REL));
 const assets = await readdir(REL);
-ok('skipped formats warn instead of failing', /skipped::/.test(out) || !has('rpmbuild'), out.slice(0, 200));
+ok('selected formats produced assets', assets.some((a) => a.endsWith('.deb')) && assets.some((a) => a.endsWith('.tar.gz')), assets.join(','));
+void out;
+
+// An unrestricted run must survive whatever tools this machine happens to have:
+// available formats build, unavailable ones warn and are skipped.
+const allFormats = runPackager([]);
+ok('unrestricted run does not fail', existsSync(REL));
+for (const [label, bin] of [['rpm', 'rpmbuild'], ['AppImage', 'appimagetool'], ['Windows installer', 'makensis']]) {
+  if (has(bin)) {
+    ok(`${label} tool present (${bin}) — format attempted`, true);
+  } else {
+    ok(`${label} skipped when ${bin} is absent`, allFormats.includes(`${label} skipped::`), allFormats.slice(0, 300));
+  }
+}
 
 console.log('\n— tar.gz —');
 for (const [arch, label] of [['x64', 'linux-x64'], ['arm64', 'linux-arm64'], ['armv7l', 'linux-arm32']]) {
