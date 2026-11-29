@@ -1,0 +1,124 @@
+/** Preview stage: WebGL canvas + transport controls. */
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../state/store';
+import { player } from '../engine/player';
+import { formatTime, projectDuration } from '../lib/utils';
+import { IconPlay, IconPause, IconPrev, IconNext, IconFilm } from './Icons';
+
+export function Preview() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const project = useStore((s) => s.project);
+  const time = useStore((s) => s.time);
+  const playing = useStore((s) => s.playing);
+  const setTime = useStore((s) => s.setTime);
+  const setPlaying = useStore((s) => s.setPlaying);
+  const [fit, setFit] = useState({ w: 640, h: 360 });
+  const [webglOk, setWebglOk] = useState(true);
+  const pickMode = useStore((s) => s.ui.pickMode);
+  const assets = useStore((s) => s.assets);
+
+  const onCanvasClick = (e: React.MouseEvent) => {
+    if (!pickMode) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const cx = (e.clientX - rect.left) / rect.width;
+    const cy = (e.clientY - rect.top) / rect.height;
+    const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === pickMode.clipId);
+    const asset = clip?.assetId ? assets[clip.assetId] : null;
+    if (!clip || !asset) return;
+    const W = project.settings.width, H = project.settings.height;
+    const cw = asset.width * (1 - clip.crop.l - clip.crop.r);
+    const ch = asset.height * (1 - clip.crop.t - clip.crop.b);
+    const srcAR = cw / ch, projAR = W / H;
+    let fitW: number, fitH: number;
+    if (srcAR > projAR) { fitW = W; fitH = W / srcAR; } else { fitH = H; fitW = H * srcAR; }
+    fitW *= clip.scale; fitH *= clip.scale;
+    const centerX = 0.5 + clip.x, centerY = 0.5 + clip.y;
+    const left = centerX - fitW / (2 * W), top = centerY - fitH / (2 * H);
+    let sx = (cx - left) / (fitW / W);
+    let sy = (cy - top) / (fitH / H);
+    sx = clip.crop.l + sx * (1 - clip.crop.l - clip.crop.r);
+    sy = clip.crop.t + sy * (1 - clip.crop.t - clip.crop.b);
+    if (clip.flipH) sx = 1 - sx;
+    if (clip.flipV) sy = 1 - sy;
+    window.dispatchEvent(new CustomEvent('lemonit-pick', { detail: { x: Math.max(0, Math.min(1, sx)), y: Math.max(0, Math.min(1, sy)) } }));
+    useStore.getState().setUI({ pickMode: null });
+  };
+
+  const duration = projectDuration(project.tracks);
+  const hasContent = project.tracks.some((t) => t.clips.length > 0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      player.attach(canvas);
+    } catch {
+      setWebglOk(false);
+    }
+    return () => player.detach();
+  }, []);
+
+  // fit canvas into the stage
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const compute = () => {
+      const rect = stage.getBoundingClientRect();
+      const availW = rect.width - 28;
+      const availH = rect.height - 28;
+      const ar = project.settings.width / project.settings.height;
+      let w = availW, h = availW / ar;
+      if (h > availH) { h = availH; w = availH * ar; }
+      setFit({ w: Math.max(80, w), h: Math.max(60, h) });
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [project.settings.width, project.settings.height]);
+
+  const togglePlay = () => {
+    if (!playing && time >= duration - 0.01) setTime(0);
+    setPlaying(!playing);
+  };
+
+  const fps = project.settings.fps;
+  const step = (dir: number) => { setPlaying(false); setTime(Math.max(0, Math.min(duration, time + dir / fps))); };
+
+  return (
+    <div className="preview">
+      <div className="preview-stage" ref={stageRef}>
+        <div className="preview-canvas-wrap" ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
+          <canvas ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
+          {pickMode && <div className="badge" style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)' }}>Click the object to track</div>}
+          {!hasContent && (
+            <div className="preview-empty">
+              <IconFilm />
+              <div>Import media to start editing</div>
+              <div className="small faint">Drag files here or use the Edit tab</div>
+            </div>
+          )}
+          {!webglOk && (
+            <div className="preview-empty"><div>WebGL2 is required for the preview.</div></div>
+          )}
+        </div>
+        <div className="preview-badge">
+          <span className="badge">{project.settings.width}×{project.settings.height}</span>
+          <span className="badge">{fps} fps</span>
+        </div>
+      </div>
+      <div className="preview-controls">
+        <button className="icon-btn" onClick={() => setTime(0)} title="Start (Home)"><IconPrev /></button>
+        <button className="icon-btn" onClick={() => step(-1)} title="Previous frame (←)"><IconPrev style={{ opacity: 0.6 }} /></button>
+        <button className="play-btn" onClick={togglePlay} title="Play / Pause (Space)">
+          {playing ? <IconPause /> : <IconPlay />}
+        </button>
+        <button className="icon-btn" onClick={() => step(1)} title="Next frame (→)"><IconNext style={{ opacity: 0.6 }} /></button>
+        <button className="icon-btn" onClick={() => { setPlaying(false); setTime(duration); }} title="End (End)"><IconNext /></button>
+        <div className="time-display"><b>{formatTime(time, true, fps)}</b> / {formatTime(duration, true, fps)}</div>
+      </div>
+    </div>
+  );
+}

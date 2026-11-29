@@ -1,0 +1,543 @@
+/**
+ * Central app state (zustand). The project is plain JSON; every mutating
+ * action goes through `commit`, which pushes an undo snapshot. Playback and
+ * UI state live outside history.
+ */
+import { create } from 'zustand';
+import type {
+  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp,
+} from '../types';
+import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS } from '../lib/defaults';
+import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils';
+
+const MAX_HISTORY = 80;
+
+export interface UIState {
+  tab: TabId;
+  theme: Theme;
+  dockWidth: number;      // px, desktop left panel
+  previewSplit: number;   // 0..1 fraction of height for preview area
+  inspectorOpen: boolean;
+  sheet: string | null;   // mobile bottom-sheet id
+  showOnboarding: boolean;
+  showShortcuts: boolean;
+  showModelManager: boolean;
+  showProjects: boolean;
+  contextMenu: { x: number; y: number; clipId: string } | null;
+  snapEnabled: boolean;
+  autosaveAt: number | null;
+  pickMode: { clipId: string } | null;
+}
+
+interface Store {
+  project: Project;
+  assets: Record<string, Asset>;
+  selection: string[];
+  time: number;
+  playing: boolean;
+  zoom: number;          // px per second
+  scrollX: number;       // timeline scroll px
+  exportSettings: ExportSettings;
+  ui: UIState;
+  toasts: Toast[];
+  busy: { label: string; progress: number } | null;
+  past: Project[];
+  future: Project[];
+  mediaVersion: number;  // bump to signal engine that assets changed
+
+  // ---- history ----
+  commit: (fn: (p: Project) => void, label?: string) => void;
+  beginHistory: () => void;
+  update: (fn: (p: Project) => void) => void; // no history (drag frames)
+  undo: () => void;
+  redo: () => void;
+
+  // ---- project ----
+  newProject: (name?: string) => void;
+  loadProjectData: (p: Project, assets: Asset[]) => void;
+  setProjectName: (name: string) => void;
+  setSettings: (s: Partial<Project['settings']>) => void;
+  addMarker: (t: number) => void;
+  removeMarker: (t: number) => void;
+
+  // ---- assets ----
+  addAsset: (a: Asset) => void;
+  removeAsset: (id: string) => void;
+
+  // ---- tracks ----
+  addTrack: (kind: TrackKind) => string;
+  removeTrack: (id: string) => void;
+  toggleTrack: (id: string, key: 'muted' | 'hidden' | 'locked') => void;
+  renameTrack: (id: string, name: string) => void;
+
+  // ---- clips ----
+  addClip: (trackId: string, partial: Partial<Clip>) => string;
+  updateClip: (id: string, patch: Partial<Clip>, history?: boolean) => void;
+  updateClipColor: (id: string, patch: Partial<Clip['color']>, history?: boolean) => void;
+  removeClips: (ids: string[], ripple?: boolean) => void;
+  splitAt: (t: number, clipIds?: string[]) => void;
+  duplicateClips: (ids: string[]) => void;
+  mergeClips: (ids: string[]) => void;
+  moveClip: (id: string, start: number, trackId: string, history?: boolean) => void;
+  setKeyframe: (clipId: string, prop: KeyframeProp, t: number, v: number) => void;
+  removeKeyframe: (clipId: string, prop: KeyframeProp, t: number) => void;
+  addTextClip: (style: Partial<ReturnType<typeof defaultText>>, at?: number) => string;
+  rippleDeleteRange: (trackId: string, from: number, to: number) => void;
+
+  // ---- selection / playback ----
+  select: (ids: string[], additive?: boolean) => void;
+  setTime: (t: number) => void;
+  setPlaying: (p: boolean) => void;
+  setZoom: (z: number) => void;
+  setScrollX: (x: number) => void;
+
+  // ---- ui ----
+  setUI: (patch: Partial<UIState>) => void;
+  setTab: (t: TabId) => void;
+  toggleTheme: () => void;
+  toast: (text: string, kind?: Toast['kind'], progress?: number) => number;
+  updateToast: (id: number, patch: Partial<Toast>) => void;
+  dismissToast: (id: number) => void;
+  setBusy: (b: { label: string; progress: number } | null) => void;
+  setExportSettings: (patch: Partial<ExportSettings>) => void;
+}
+
+function findClip(p: Project, id: string): { track: Track; clip: Clip } | null {
+  for (const track of p.tracks) {
+    const clip = track.clips.find((c) => c.id === id);
+    if (clip) return { track, clip };
+  }
+  return null;
+}
+
+let toastId = 0;
+
+export const useStore = create<Store>((set, get) => ({
+  project: makeProject(),
+  assets: {},
+  selection: [],
+  time: 0,
+  playing: false,
+  zoom: 60,
+  scrollX: 0,
+  exportSettings: defaultExport(),
+  ui: {
+    tab: 'edit',
+    theme: (localStorage.getItem('lemonit-theme') as Theme) || 'dark',
+    dockWidth: 300,
+    previewSplit: 0.56,
+    inspectorOpen: true,
+    sheet: null,
+    showOnboarding: !localStorage.getItem('lemonit-onboarded'),
+    showShortcuts: false,
+    showModelManager: false,
+    showProjects: false,
+    contextMenu: null,
+    snapEnabled: true,
+    autosaveAt: null,
+    pickMode: null,
+  },
+  toasts: [],
+  busy: null,
+  past: [],
+  future: [],
+  mediaVersion: 0,
+
+  commit: (fn) => {
+    const { project, past } = get();
+    const next = clone(project);
+    fn(next);
+    next.updatedAt = Date.now();
+    set({ project: next, past: [...past.slice(-MAX_HISTORY + 1), project], future: [] });
+  },
+
+  beginHistory: () => {
+    const { project, past } = get();
+    // Skip duplicate snapshots (e.g. slider clicked without moving) so undo
+    // never lands on a no-op state. Projects are small JSON; this is cheap.
+    const last = past[past.length - 1];
+    if (last && JSON.stringify(last) === JSON.stringify(project)) return;
+    set({ past: [...past.slice(-MAX_HISTORY + 1), clone(project)], future: [] });
+  },
+
+  update: (fn) => {
+    const next = clone(get().project);
+    fn(next);
+    next.updatedAt = Date.now();
+    set({ project: next });
+  },
+
+  undo: () => {
+    const { past, project, future } = get();
+    if (!past.length) return;
+    const prev = past[past.length - 1];
+    set({
+      project: prev,
+      past: past.slice(0, -1),
+      future: [clone(project), ...future].slice(0, MAX_HISTORY),
+      selection: get().selection.filter((id) => findClip(prev, id)),
+    });
+  },
+
+  redo: () => {
+    const { past, project, future } = get();
+    if (!future.length) return;
+    const next = future[0];
+    set({
+      project: next,
+      past: [...past, clone(project)].slice(-MAX_HISTORY),
+      future: future.slice(1),
+      selection: get().selection.filter((id) => findClip(next, id)),
+    });
+  },
+
+  newProject: (name) => {
+    set({
+      project: makeProject(name),
+      assets: {},
+      selection: [],
+      time: 0,
+      playing: false,
+      past: [],
+      future: [],
+      mediaVersion: get().mediaVersion + 1,
+    });
+  },
+
+  loadProjectData: (p, assets) => {
+    set({
+      project: p,
+      assets: Object.fromEntries(assets.map((a) => [a.id, a])),
+      selection: [],
+      time: 0,
+      playing: false,
+      past: [],
+      future: [],
+      mediaVersion: get().mediaVersion + 1,
+    });
+  },
+
+  setProjectName: (name) => get().commit((p) => { p.name = name; }),
+  setSettings: (s) => get().commit((p) => { p.settings = { ...p.settings, ...s }; }),
+  addMarker: (t) => get().commit((p) => { if (!p.markers.includes(t)) p.markers = [...p.markers, t].sort((a, b) => a - b); }),
+  removeMarker: (t) => get().commit((p) => { p.markers = p.markers.filter((m) => Math.abs(m - t) > 0.01); }),
+
+  addAsset: (a) => set({ assets: { ...get().assets, [a.id]: a }, mediaVersion: get().mediaVersion + 1 }),
+  removeAsset: (id) => {
+    const assets = { ...get().assets };
+    delete assets[id];
+    get().commit((p) => {
+      for (const tr of p.tracks) tr.clips = tr.clips.filter((c) => c.assetId !== id);
+    });
+    set({ assets, mediaVersion: get().mediaVersion + 1 });
+  },
+
+  addTrack: (kind) => {
+    const id = makeTrack(kind).id;
+    get().commit((p) => {
+      const count = p.tracks.filter((t) => t.kind === kind).length;
+      const track = makeTrack(kind, `${kind[0].toUpperCase()}${kind.slice(1)} ${count + 1}`);
+      track.id = id;
+      // keep ordering: text, overlay, video..., audio...
+      const order: Record<TrackKind, number> = { text: 0, overlay: 1, video: 2, audio: 3 };
+      const idx = p.tracks.findIndex((t) => order[t.kind] > order[kind]);
+      if (idx === -1) p.tracks.push(track);
+      else p.tracks.splice(idx, 0, track);
+    });
+    return id;
+  },
+
+  removeTrack: (id) => get().commit((p) => { p.tracks = p.tracks.filter((t) => t.id !== id); }),
+
+  toggleTrack: (id, key) => get().commit((p) => {
+    const t = p.tracks.find((t) => t.id === id);
+    if (t) t[key] = !t[key];
+  }),
+
+  renameTrack: (id, name) => get().commit((p) => {
+    const t = p.tracks.find((t) => t.id === id);
+    if (t) t.name = name;
+  }),
+
+  addClip: (trackId, partial) => {
+    const id = partial.id ?? uid('clip');
+    get().commit((p) => {
+      const track = p.tracks.find((t) => t.id === trackId);
+      if (!track) return;
+      const clip = makeClip(trackId, { ...partial, id });
+      track.clips.push(clip);
+      track.clips.sort((a, b) => a.start - b.start);
+    });
+    return id;
+  },
+
+  updateClip: (id, patch, history = true) => {
+    const apply = (p: Project) => {
+      const found = findClip(p, id);
+      if (!found) return;
+      Object.assign(found.clip, patch);
+      found.track.clips.sort((a, b) => a.start - b.start);
+    };
+    if (history) get().commit(apply);
+    else get().update(apply);
+  },
+
+  updateClipColor: (id, patch, history = true) => {
+    const apply = (p: Project) => {
+      const found = findClip(p, id);
+      if (found) found.clip.color = { ...found.clip.color, ...patch };
+    };
+    if (history) get().commit(apply);
+    else get().update(apply);
+  },
+
+  removeClips: (ids, ripple = false) => {
+    get().commit((p) => {
+      for (const track of p.tracks) {
+        const removed = track.clips.filter((c) => ids.includes(c.id));
+        if (!removed.length) continue;
+        track.clips = track.clips.filter((c) => !ids.includes(c.id));
+        if (ripple) {
+          for (const r of removed.sort((a, b) => b.start - a.start)) {
+            for (const c of track.clips) {
+              if (c.start >= r.start + r.duration - 0.001) c.start = Math.max(0, c.start - r.duration);
+            }
+          }
+        }
+      }
+    });
+    set({ selection: get().selection.filter((id) => !ids.includes(id)) });
+  },
+
+  splitAt: (t, clipIds) => {
+    const { project, selection } = get();
+    const targets = clipIds ?? (selection.length ? selection : project.tracks.flatMap((tr) => tr.clips.map((c) => c.id)));
+    get().commit((p) => {
+      for (const track of p.tracks) {
+        const newClips: Clip[] = [];
+        for (const clip of track.clips) {
+          if (!targets.includes(clip.id)) continue;
+          const local = t - clip.start;
+          if (local <= 0.02 || local >= clip.duration - 0.02) continue;
+          const right: Clip = clone(clip);
+          right.id = uid('clip');
+          right.start = t;
+          right.duration = clip.duration - local;
+          right.in = clip.reversed
+            ? clip.in - (clip.duration - local) * clip.speed
+            : clip.in + local * clip.speed;
+          if (right.reversed) right.in = Math.max(0, right.in);
+          right.fadeIn = 0;
+          clip.duration = local;
+          clip.fadeOut = 0;
+          clip.transitionOut = null;
+          // split keyframes at the cut point
+          right.keyframes = {};
+          for (const [prop, kfs] of Object.entries(clip.keyframes)) {
+            if (!kfs) continue;
+            const leftKfs = kfs.filter((k) => k.t <= local).map((k) => ({ ...k }));
+            const rightKfs = kfs.filter((k) => k.t >= local).map((k) => ({ ...k, t: k.t - local }));
+            // ensure boundary values exist
+            const vAt = evalKeyframes(kfs, local, 0);
+            if (!leftKfs.some((k) => Math.abs(k.t - local) < 0.001)) leftKfs.push({ t: local, v: vAt, ease: 'linear' });
+            if (!rightKfs.some((k) => Math.abs(k.t) < 0.001)) rightKfs.unshift({ t: 0, v: vAt, ease: 'linear' });
+            clip.keyframes[prop as KeyframeProp] = leftKfs;
+            right.keyframes[prop as KeyframeProp] = rightKfs;
+          }
+          newClips.push(right);
+        }
+        track.clips.push(...newClips);
+        track.clips.sort((a, b) => a.start - b.start);
+      }
+    });
+  },
+
+  duplicateClips: (ids) => {
+    const newIds: string[] = [];
+    get().commit((p) => {
+      for (const track of p.tracks) {
+        for (const clip of track.clips.filter((c) => ids.includes(c.id))) {
+          const copy = clone(clip);
+          copy.id = uid('clip');
+          copy.start = clip.start + clip.duration;
+          // shift later clips to make room
+          for (const other of track.clips) {
+            if (other.id !== clip.id && other.start >= copy.start - 0.001) other.start += copy.duration;
+          }
+          track.clips.push(copy);
+          newIds.push(copy.id);
+        }
+        track.clips.sort((a, b) => a.start - b.start);
+      }
+    });
+    set({ selection: newIds });
+  },
+
+  mergeClips: (ids) => {
+    get().commit((p) => {
+      for (const track of p.tracks) {
+        const sel = track.clips.filter((c) => ids.includes(c.id)).sort((a, b) => a.start - b.start);
+        if (sel.length < 2) continue;
+        const sameAsset = sel.every((c) => c.assetId === sel[0].assetId && c.speed === sel[0].speed && c.reversed === sel[0].reversed);
+        const adjacent = sel.every((c, i) => i === 0 || Math.abs(c.start - (sel[i - 1].start + sel[i - 1].duration)) < 0.05);
+        if (!sameAsset || !adjacent || track.kind === 'text') continue;
+        const first = sel[0];
+        const last = sel[sel.length - 1];
+        first.duration = last.start + last.duration - first.start;
+        first.transitionOut = last.transitionOut;
+        first.fadeOut = last.fadeOut;
+        track.clips = track.clips.filter((c) => !ids.includes(c.id) || c.id === first.id);
+      }
+    });
+  },
+
+  moveClip: (id, start, trackId, history = true) => {
+    const apply = (p: Project) => {
+      const found = findClip(p, id);
+      if (!found) return;
+      const target = p.tracks.find((t) => t.id === trackId);
+      if (!target || target.locked) return;
+      found.clip.start = Math.max(0, start);
+      if (target.id !== found.track.id) {
+        found.track.clips = found.track.clips.filter((c) => c.id !== id);
+        found.clip.trackId = target.id;
+        target.clips.push(found.clip);
+      }
+      target.clips.sort((a, b) => a.start - b.start);
+      found.track.clips.sort((a, b) => a.start - b.start);
+    };
+    if (history) get().commit(apply);
+    else get().update(apply);
+  },
+
+  setKeyframe: (clipId, prop, t, v) => get().commit((p) => {
+    const found = findClip(p, clipId);
+    if (!found) return;
+    const kfs = found.clip.keyframes[prop] ?? [];
+    const existing = kfs.find((k) => Math.abs(k.t - t) < 0.02);
+    if (existing) existing.v = v;
+    else kfs.push({ t, v, ease: 'linear' });
+    kfs.sort((a, b) => a.t - b.t);
+    found.clip.keyframes[prop] = kfs;
+  }),
+
+  removeKeyframe: (clipId, prop, t) => get().commit((p) => {
+    const found = findClip(p, clipId);
+    if (!found) return;
+    const kfs = found.clip.keyframes[prop];
+    if (!kfs) return;
+    const next = kfs.filter((k) => Math.abs(k.t - t) > 0.02);
+    if (next.length) found.clip.keyframes[prop] = next;
+    else delete found.clip.keyframes[prop];
+  }),
+
+  addTextClip: (style, at) => {
+    const { project, time, addClip, addTrack } = get();
+    let track = project.tracks.find((t) => t.kind === 'text');
+    if (!track) track = { id: addTrack('text') } as Track;
+    const start = at ?? time;
+    const id = addClip(track.id, {
+      name: style.content?.slice(0, 24) || 'Text',
+      start,
+      duration: 4,
+      text: defaultText(style),
+      colorTag: '#ffb84d',
+    });
+    set({ selection: [id] });
+    return id;
+  },
+
+  rippleDeleteRange: (trackId, from, to) => {
+    const dur = to - from;
+    if (dur <= 0.01) return;
+    get().commit((p) => {
+      const track = p.tracks.find((t) => t.id === trackId);
+      if (!track) return;
+      const keep: Clip[] = [];
+      for (const c of track.clips) {
+        const end = c.start + c.duration;
+        if (end <= from + 0.01 || c.start >= to - 0.01) {
+          if (c.start >= to - 0.01) c.start -= dur;
+          keep.push(c);
+          continue;
+        }
+        // clip overlaps the removed range
+        if (c.start < from - 0.01 && end > to + 0.01) {
+          // split into two, drop middle
+          const right = clone(c);
+          right.id = uid('clip');
+          right.start = from;
+          right.duration = end - to;
+          right.in = c.reversed ? c.in - (to - c.start) * c.speed : c.in + (to - c.start) * c.speed;
+          c.duration = from - c.start;
+          keep.push(c, right);
+        } else if (c.start < from - 0.01) {
+          c.duration = from - c.start;
+          keep.push(c);
+        } else if (end > to + 0.01) {
+          const shift = to - c.start;
+          c.start = from;
+          c.duration = end - to;
+          c.in = c.reversed ? c.in - shift * c.speed : c.in + shift * c.speed;
+          keep.push(c);
+        }
+        // fully inside -> dropped
+      }
+      track.clips = keep.sort((a, b) => a.start - b.start);
+    });
+  },
+
+  select: (ids, additive = false) => {
+    const cur = get().selection;
+    set({ selection: additive ? Array.from(new Set([...cur, ...ids])) : ids });
+  },
+  setTime: (t) => set({ time: Math.max(0, t) }),
+  setPlaying: (p) => set({ playing: p }),
+  setZoom: (z) => set({ zoom: clamp(z, 6, 600) }),
+  setScrollX: (x) => set({ scrollX: Math.max(0, x) }),
+
+  setUI: (patch) => set({ ui: { ...get().ui, ...patch } }),
+  setTab: (t) => {
+    const { ui } = get();
+    if (window.innerWidth < 860) {
+      set({ ui: { ...ui, tab: t, sheet: ui.sheet === t ? null : t } });
+    } else {
+      set({ ui: { ...ui, tab: t, sheet: null } });
+    }
+  },
+  toggleTheme: () => {
+    const theme = get().ui.theme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('lemonit-theme', theme);
+    set({ ui: { ...get().ui, theme } });
+  },
+
+  toast: (text, kind = 'info', progress) => {
+    const id = ++toastId;
+    set({ toasts: [...get().toasts.slice(-3), { id, text, kind, progress }] });
+    if (kind !== 'progress') setTimeout(() => get().dismissToast(id), 4200);
+    return id;
+  },
+  updateToast: (id, patch) => set({ toasts: get().toasts.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),
+  dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  setBusy: (b) => set({ busy: b }),
+  setExportSettings: (patch) => set({ exportSettings: { ...get().exportSettings, ...patch } }),
+}));
+
+/** Convenience selectors */
+export const useSelectedClips = (): Clip[] => {
+  const project = useStore((s) => s.project);
+  const selection = useStore((s) => s.selection);
+  return project.tracks.flatMap((t) => t.clips).filter((c) => selection.includes(c.id));
+};
+
+export function getClip(id: string): Clip | null {
+  const p = useStore.getState().project;
+  return findClip(p, id)?.clip ?? null;
+}
+
+export function getTrackOf(id: string): Track | null {
+  const p = useStore.getState().project;
+  return findClip(p, id)?.track ?? null;
+}
+
+export { projectDuration, CLIP_COLORS };
