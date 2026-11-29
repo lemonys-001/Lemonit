@@ -1,0 +1,71 @@
+/** Global keyboard shortcuts (desktop). */
+import { useEffect } from 'react';
+import { useStore } from '../state/store';
+import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll } from '../lib/actions';
+import { projectDuration, downloadBlob } from '../lib/utils';
+
+export function useKeyboard() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
+      const s = useStore.getState();
+      const mod = e.ctrlKey || e.metaKey;
+      const fps = s.project.settings.fps;
+
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) s.redo(); else s.undo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); s.redo(); return; }
+      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void import('../engine/projectIO').then((m) => m.exportProjectFile(true).then((b) => downloadBlob(b, `${s.project.name}.lemonit`))); return; }
+      if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); s.setTab('export'); return; }
+      if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (s.selection.length) s.duplicateClips(s.selection); return; }
+      if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); return; }
+
+      switch (e.key) {
+        case ' ':
+          e.preventDefault();
+          if (!s.playing && s.time >= projectDuration(s.project.tracks) - 0.01) s.setTime(0);
+          s.setPlaying(!s.playing);
+          break;
+        case 's': case 'S':
+          if (!mod) { e.preventDefault(); splitAtPlayhead(); }
+          break;
+        case 'Delete': case 'Backspace':
+          if (s.selection.length) { e.preventDefault(); s.removeClips(s.selection, e.shiftKey); }
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          s.setPlaying(false);
+          s.setTime(Math.max(0, s.time - (e.shiftKey ? 1 : 1 / fps)));
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          s.setPlaying(false);
+          s.setTime(s.time + (e.shiftKey ? 1 : 1 / fps));
+          break;
+        case 'Home': e.preventDefault(); s.setTime(0); break;
+        case 'End': e.preventDefault(); s.setTime(projectDuration(s.project.tracks)); break;
+        case '+': case '=': s.setZoom(s.zoom * 1.25); break;
+        case '-': case '_': s.setZoom(s.zoom / 1.25); break;
+        case 'f': case 'F': void freezeFrameAtPlayhead(); break;
+        case 'r': case 'R': if (!mod) reverseSelected(); break;
+        case 'm': case 'M': {
+          const sel = s.selection[0];
+          if (sel) { const tr = s.project.tracks.find((t) => t.clips.some((c) => c.id === sel)); if (tr) s.toggleTrack(tr.id, 'muted'); }
+          break;
+        }
+        case '?': s.setUI({ showShortcuts: true }); break;
+        case 'Escape':
+          s.select([]);
+          s.setUI({ contextMenu: null, sheet: null, pickMode: null });
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+

@@ -1,0 +1,326 @@
+/**
+ * Media import & asset runtime.
+ * Blobs are persisted in IndexedDB; object URLs are created lazily and cached
+ * for the lifetime of the session. Probing uses native <video>/<audio>/<img>
+ * elements (fast, no wasm needed); waveforms are decoded once and cached.
+ */
+import type { Asset, AssetKind } from '../types';
+import { uid, clamp } from '../lib/utils';
+import { putMedia, getMedia, putPeaks, getPeaks, deleteMedia } from '../db';
+import { useStore } from '../state/store';
+
+const urlCache = new Map<string, string>();
+const blobCache = new Map<string, Blob>();
+
+export async function getMediaBlob(assetId: string): Promise<Blob> {
+  const cached = blobCache.get(assetId);
+  if (cached) return cached;
+  const blob = await getMedia(assetId);
+  if (!blob) throw new Error(`Media missing for asset ${assetId}`);
+  blobCache.set(assetId, blob);
+  return blob;
+}
+
+export async function getMediaURL(assetId: string): Promise<string> {
+  const cached = urlCache.get(assetId);
+  if (cached) return cached;
+  const blob = await getMediaBlob(assetId);
+  const url = URL.createObjectURL(blob);
+  urlCache.set(assetId, url);
+  return url;
+}
+
+export function peekMediaURL(assetId: string): string | undefined {
+  return urlCache.get(assetId);
+}
+
+export function revokeAsset(assetId: string) {
+  const url = urlCache.get(assetId);
+  if (url) URL.revokeObjectURL(url);
+  urlCache.delete(assetId);
+  blobCache.delete(assetId);
+}
+
+function kindOfFile(file: File): AssetKind | null {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (file.type.startsWith('video/') || ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', 'mts', '3gp'].includes(ext)) return 'video';
+  if (file.type.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba'].includes(ext)) return 'audio';
+  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(ext)) return 'image';
+  if (ext === 'cube') return 'lut';
+  return null;
+}
+
+/** Probe duration/dimensions with a media element. */
+function probeVideo(url: string): Promise<{ duration: number; width: number; height: number; fps: number }> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('video');
+    el.preload = 'metadata';
+    el.muted = true;
+    const timeout = setTimeout(() => { cleanup(); reject(new Error('Timed out reading video metadata')); }, 20000);
+    const cleanup = () => { clearTimeout(timeout); el.removeAttribute('src'); el.load(); };
+    el.onerror = () => { cleanup(); reject(new Error('This video format cannot be decoded by your browser')); };
+    el.onloadedmetadata = () => {
+      const duration = isFinite(el.duration) ? el.duration : 0;
+      const width = el.videoWidth || 1280;
+      const height = el.videoHeight || 720;
+      // Try to measure fps via requestVideoFrameCallback (Chromium/Safari).
+      const rvfc = (el as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number }).requestVideoFrameCallback;
+      if (rvfc && duration > 0) {
+        let last = -1;
+        let deltas: number[] = [];
+        let count = 0;
+        const done = () => {
+          cleanup();
+          let fps = 30;
+          if (deltas.length >= 2) {
+            deltas.sort((a, b) => a - b);
+            const med = deltas[Math.floor(deltas.length / 2)];
+            if (med > 0.001) fps = clamp(Math.round(1 / med), 1, 120);
+          }
+          resolve({ duration, width, height, fps });
+        };
+        const tick = (_now: number, meta: { mediaTime: number }) => {
+          if (last >= 0) deltas.push(meta.mediaTime - last);
+          last = meta.mediaTime;
+          if (++count >= 6) { el.pause(); done(); return; }
+          rvfc.call(el, tick);
+        };
+        el.currentTime = Math.min(0.5, duration / 4);
+        el.play().then(() => rvfc.call(el, tick)).catch(() => done());
+        setTimeout(() => { if (count < 6) { el.pause(); done(); } }, 2500);
+      } else {
+        cleanup();
+        resolve({ duration, width, height, fps: 30 });
+      }
+    };
+    el.src = url;
+  });
+}
+
+function probeAudio(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('audio');
+    el.preload = 'metadata';
+    const timeout = setTimeout(() => { cleanup(); reject(new Error('Timed out reading audio metadata')); }, 20000);
+    const cleanup = () => { clearTimeout(timeout); el.removeAttribute('src'); el.load(); };
+    el.onerror = () => { cleanup(); reject(new Error('This audio format cannot be decoded by your browser')); };
+    el.onloadedmetadata = () => { const d = isFinite(el.duration) ? el.duration : 0; cleanup(); resolve(d); };
+    el.src = url;
+  });
+}
+
+function probeImage(url: string): Promise<{ width: number; height: number; thumb: string }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const timeout = setTimeout(() => reject(new Error('Timed out reading image')), 20000);
+    img.onload = () => {
+      clearTimeout(timeout);
+      const thumb = drawThumb(img, img.naturalWidth, img.naturalHeight);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight, thumb });
+    };
+    img.onerror = () => { clearTimeout(timeout); reject(new Error('Cannot read this image')); };
+    img.src = url;
+  });
+}
+
+function drawThumb(source: CanvasImageSource, w: number, h: number): string {
+  const tw = 160;
+  const th = Math.max(1, Math.round((h / w) * tw));
+  const c = document.createElement('canvas');
+  c.width = tw; c.height = th;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(source, 0, 0, tw, th);
+  return c.toDataURL('image/jpeg', 0.6);
+}
+
+/** Grab a thumbnail frame from a video at a given time. */
+export function grabVideoFrame(url: string, time: number): Promise<{ thumb: string; canvas: HTMLCanvasElement }> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('video');
+    el.preload = 'auto';
+    el.muted = true;
+    el.playsInline = true;
+    const timeout = setTimeout(() => { cleanup(); reject(new Error('Frame grab timed out')); }, 15000);
+    const cleanup = () => { clearTimeout(timeout); el.removeAttribute('src'); el.load(); };
+    el.onerror = () => { cleanup(); reject(new Error('Cannot decode video frame')); };
+    el.onloadeddata = () => { el.currentTime = clamp(time, 0, Math.max(0, (el.duration || 1) - 0.05)); };
+    el.onseeked = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = el.videoWidth; canvas.height = el.videoHeight;
+      canvas.getContext('2d')!.drawImage(el, 0, 0);
+      const thumb = drawThumb(el, el.videoWidth, el.videoHeight);
+      cleanup();
+      resolve({ thumb, canvas });
+    };
+    el.src = url;
+  });
+}
+
+/** Compute waveform peaks (max-abs per bucket) and cache them in IndexedDB. */
+export async function ensureWaveform(asset: Asset): Promise<Float32Array | null> {
+  if (asset.kind === 'image' || asset.kind === 'lut') return null;
+  const cached = await getPeaks(asset.id);
+  if (cached) return cached;
+  if (asset.size > 250 * 1024 * 1024 || asset.duration > 1800) return null; // memory guard
+  try {
+    const blob = await getMediaBlob(asset.id);
+    const buf = await blob.arrayBuffer();
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AC();
+    const audio = await ctx.decodeAudioData(buf.slice(0));
+    await ctx.close();
+    const buckets = 1200;
+    const peaks = new Float32Array(buckets);
+    const ch = audio.getChannelData(0);
+    const per = Math.max(1, Math.floor(ch.length / buckets));
+    for (let i = 0; i < buckets; i++) {
+      let max = 0;
+      const start = i * per;
+      const end = Math.min(ch.length, start + per);
+      for (let j = start; j < end; j += 4) {
+        const v = Math.abs(ch[j]);
+        if (v > max) max = v;
+      }
+      peaks[i] = max;
+    }
+    await putPeaks(asset.id, peaks);
+    return peaks;
+  } catch {
+    return null; // browser can't decode this audio; export falls back to FFmpeg
+  }
+}
+
+/** Parse a .cube LUT file. Returns size + normalized RGB data. */
+export function parseCube(text: string): { size: number; data: Float32Array; title: string } | null {
+  const lines = text.split(/\r?\n/);
+  let size = 0;
+  let title = 'LUT';
+  const values: number[] = [];
+  let min = [0, 0, 0], max = [1, 1, 1];
+  let sawDomain = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const upper = line.toUpperCase();
+    if (upper.startsWith('TITLE')) { title = line.slice(5).trim().replace(/"/g, '') || 'LUT'; continue; }
+    if (upper.startsWith('LUT_3D_SIZE')) { size = parseInt(line.split(/\s+/)[1], 10); continue; }
+    if (upper.startsWith('DOMAIN_MIN')) { min = line.split(/\s+/).slice(1).map(Number); sawDomain = true; continue; }
+    if (upper.startsWith('DOMAIN_MAX')) { max = line.split(/\s+/).slice(1).map(Number); sawDomain = true; continue; }
+    if (upper.startsWith('LUT_1D_SIZE')) return null; // 1D LUTs not supported
+    const parts = line.split(/\s+/).map(Number);
+    if (parts.length === 3 && parts.every((n) => isFinite(n))) values.push(...parts);
+  }
+  if (!size || values.length !== size * size * size * 3) return null;
+  const data = new Float32Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const c = i % 3;
+    data[i] = sawDomain ? (values[i] - min[c]) / (max[c] - min[c] || 1) : values[i];
+  }
+  return { size, data, title };
+}
+
+export interface ImportResult { added: Asset[]; errors: string[] }
+
+/** Import one or more files into the project library. */
+export async function importFiles(files: File[] | FileList): Promise<ImportResult> {
+  const { addAsset, toast } = useStore.getState();
+  const added: Asset[] = [];
+  const errors: string[] = [];
+  for (const file of Array.from(files)) {
+    const kind = kindOfFile(file);
+    if (!kind) { errors.push(`${file.name}: unsupported file type`); continue; }
+    const id = uid('asset');
+    try {
+      await putMedia(id, file);
+      const url = await getMediaURL(id);
+      let asset: Asset = {
+        id, name: file.name, kind, mime: file.type || 'application/octet-stream',
+        size: file.size, duration: 0, width: 0, height: 0, fps: 30,
+        hasAudio: kind !== 'image' && kind !== 'lut', thumb: null, proxyOf: null, createdAt: Date.now(),
+      };
+      if (kind === 'video') {
+        const meta = await probeVideo(url);
+        asset = { ...asset, ...meta };
+        try {
+          const { thumb } = await grabVideoFrame(url, Math.min(1, meta.duration * 0.1));
+          asset.thumb = thumb;
+        } catch { /* thumbnail is optional */ }
+      } else if (kind === 'audio') {
+        asset.duration = await probeAudio(url);
+      } else if (kind === 'image') {
+        const meta = await probeImage(url);
+        asset = { ...asset, width: meta.width, height: meta.height, thumb: meta.thumb };
+      } else if (kind === 'lut') {
+        const text = await file.text();
+        const cube = parseCube(text);
+        if (!cube) throw new Error('Invalid .cube LUT file');
+        const { putLut } = await import('../db-lut');
+        await putLut(id, cube);
+        asset.name = cube.title || file.name;
+        asset.width = cube.size; asset.height = cube.size;
+      }
+      addAsset(asset);
+      added.push(asset);
+      // Waveform in the background (don't block import).
+      if (kind === 'audio' || kind === 'video') void ensureWaveform(asset);
+    } catch (e) {
+      await deleteMedia(id);
+      revokeAsset(id);
+      errors.push(`${file.name}: ${(e as Error).message}`);
+    }
+  }
+  if (errors.length) toast(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : ''), 'error');
+  return { added, errors };
+}
+
+/** Create a lightweight editing proxy (640px) for a large video. */
+export async function createProxy(asset: Asset): Promise<Asset | null> {
+  const { toast, addAsset } = useStore.getState();
+  const toastId = toast(`Creating proxy for ${asset.name}…`, 'progress', 0);
+  try {
+    const { getFFmpeg } = await import('./ffmpeg');
+    const ff = await getFFmpeg((p) => useStore.getState().updateToast(toastId, { progress: p * 0.9 }));
+    const blob = await getMediaBlob(asset.id);
+    const inputName = `proxy_in_${asset.id}`;
+    await ff.writeFile(inputName, new Uint8Array(await blob.arrayBuffer()));
+    const outName = `proxy_out_${asset.id}.mp4`;
+    const ret = await ff.exec([
+      '-i', inputName,
+      '-vf', 'scale=640:-2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
+      '-c:a', 'aac', '-b:a', '96k',
+      '-movflags', '+faststart',
+      outName,
+    ]);
+    if (ret !== 0) throw new Error('Proxy encode failed');
+    const data = await ff.readFile(outName);
+    await ff.deleteFile(inputName);
+    await ff.deleteFile(outName);
+    const proxyBlob = new Blob([data as unknown as BlobPart], { type: 'video/mp4' });
+    const id = uid('asset');
+    await putMedia(id, proxyBlob);
+    const url = await getMediaURL(id);
+    const meta = await probeVideo(url);
+    const proxy: Asset = {
+      ...asset, id, name: `${asset.name} (proxy)`, size: proxyBlob.size,
+      width: meta.width, height: meta.height, proxyOf: asset.id, createdAt: Date.now(),
+    };
+    addAsset(proxy);
+    useStore.getState().updateToast(toastId, { text: 'Proxy ready — previews now use the lightweight copy', kind: 'success', progress: 1 });
+    setTimeout(() => useStore.getState().dismissToast(toastId), 3000);
+    return proxy;
+  } catch (e) {
+    useStore.getState().updateToast(toastId, { text: `Proxy failed: ${(e as Error).message}`, kind: 'error' });
+    setTimeout(() => useStore.getState().dismissToast(toastId), 4000);
+    return null;
+  }
+}
+
+/** Resolve which asset the preview should use (proxy if available). */
+export function previewAssetId(assetId: string): string {
+  const assets = useStore.getState().assets;
+  for (const a of Object.values(assets)) {
+    if (a.proxyOf === assetId) return a.id;
+  }
+  return assetId;
+}

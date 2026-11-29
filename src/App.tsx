@@ -1,0 +1,148 @@
+/** App shell: layout, resizable panels, theme, mobile sheets, dialogs. */
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from './state/store';
+import { TopBar } from './components/TopBar';
+import { Preview } from './components/Preview';
+import { Timeline } from './components/Timeline';
+import { Toolbar } from './components/Toolbar';
+import { Dock, PanelContent } from './components/Dock';
+import { Inspector } from './components/Inspector';
+import { ContextMenu } from './components/ContextMenu';
+import { Toasts } from './components/Toasts';
+import { ModelManager } from './components/ModelManager';
+import { Onboarding } from './components/Onboarding';
+import { Shortcuts } from './components/Shortcuts';
+import { Projects } from './components/Projects';
+import { Sheet } from './components/ui';
+import { useKeyboard } from './hooks/useKeyboard';
+import { useAutosave } from './hooks/useAutosave';
+import { loadLastProject } from './db';
+import { importFiles } from './engine/media';
+import { addAssetToTimeline } from './lib/actions';
+import { clamp } from './lib/utils';
+import { IconSliders } from './components/Icons';
+
+const TAB_TITLES: Record<string, string> = {
+  edit: 'Edit', audio: 'Audio', text: 'Text', effects: 'Effects', ai: 'AI Tools', export: 'Export',
+};
+
+export default function App() {
+  const ui = useStore((s) => s.ui);
+  const selection = useStore((s) => s.selection);
+  const setUI = useStore((s) => s.setUI);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 860);
+  const [showInspectorSheet, setShowInspectorSheet] = useState(false);
+  const loadedRef = useRef(false);
+
+  useKeyboard();
+  useAutosave();
+
+  // theme
+  useEffect(() => {
+    document.documentElement.dataset.theme = ui.theme;
+  }, [ui.theme]);
+
+  // responsive
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 860);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // load last autosaved project once
+  useEffect(() => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
+    void loadLastProject().then((rec) => {
+      if (rec) useStore.getState().loadProjectData(rec.project, rec.assets);
+    }).catch(() => undefined);
+  }, []);
+
+  // global file drop
+  useEffect(() => {
+    const onDrop = async (e: DragEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.dataTransfer?.files?.length) {
+        e.preventDefault();
+        const { added } = await importFiles(e.dataTransfer.files);
+        added.forEach((a) => addAssetToTimeline(a));
+      }
+    };
+    const onDragOver = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('dragover', onDragOver);
+    return () => { window.removeEventListener('drop', onDrop); window.removeEventListener('dragover', onDragOver); };
+  }, []);
+
+  // ---- panel resizing ----
+  const dockDrag = (e: React.PointerEvent) => {
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const startX = e.clientX, startW = ui.dockWidth;
+    const move = (ev: PointerEvent) => setUI({ dockWidth: clamp(startW + (ev.clientX - startX), 220, 460) });
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const previewDrag = (e: React.PointerEvent) => {
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const center = (e.currentTarget as HTMLElement).parentElement!;
+    const rect = center.getBoundingClientRect();
+    const move = (ev: PointerEvent) => setUI({ previewSplit: clamp((ev.clientY - rect.top) / rect.height, 0.25, 0.78) });
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  const inspectorVisible = !isMobile && ui.inspectorOpen && selection.length > 0;
+
+  return (
+    <div className="app">
+      <TopBar />
+      <div
+        className={`main ${isMobile ? 'no-dock' : ''}`}
+        style={{
+          ['--dock-w' as string]: `${ui.dockWidth}px`,
+          ['--inspector-w' as string]: inspectorVisible ? '300px' : '0px',
+          ['--preview-h' as string]: `${ui.previewSplit * 100}%`,
+        }}
+      >
+        {!isMobile && <Dock />}
+        {!isMobile && <div className="resizer-v" onPointerDown={dockDrag} />}
+        <div className="center">
+          <Preview />
+          <div className="resizer-h" onPointerDown={previewDrag} />
+          <Timeline />
+        </div>
+        {inspectorVisible && <Inspector />}
+      </div>
+      <Toolbar />
+
+      {/* mobile tab sheet */}
+      {isMobile && ui.sheet && ui.sheet !== 'inspector' && (
+        <Sheet title={TAB_TITLES[ui.sheet] ?? 'Tools'} onClose={() => setUI({ sheet: null })}>
+          <PanelContent />
+        </Sheet>
+      )}
+
+      {/* mobile inspector access */}
+      {isMobile && selection.length > 0 && !ui.sheet && (
+        <button className="btn primary" style={{ position: 'fixed', right: 14, bottom: `calc(var(--toolbar-h) + 14px + env(safe-area-inset-bottom))`, zIndex: 60, boxShadow: 'var(--shadow)' }}
+          onClick={() => setShowInspectorSheet(true)}>
+          <IconSliders style={{ width: 16, height: 16 }} /> Adjust
+        </button>
+      )}
+      {isMobile && showInspectorSheet && selection.length > 0 && (
+        <Sheet title="Clip settings" onClose={() => setShowInspectorSheet(false)}>
+          <Inspector />
+        </Sheet>
+      )}
+
+      <ContextMenu />
+      <Toasts />
+      {ui.showModelManager && <ModelManager />}
+      {ui.showOnboarding && <Onboarding />}
+      {ui.showShortcuts && <Shortcuts />}
+      {ui.showProjects && <Projects />}
+    </div>
+  );
+}

@@ -1,1 +1,209 @@
-# Lemonit
+# 🍋 Lemonit
+
+**A free, local-first video editor that runs entirely in your browser.**
+No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
+
+---
+
+## Features
+
+### Core editing
+- **Multi-track timeline** — video, audio, text and overlay tracks; drag & drop reorder, cross-track moves, trim handles, snapping, Ctrl+wheel / pinch zoom.
+- **Non-destructive** — every edit is a JSON operation on the project; source media is never modified. 80-step undo/redo.
+- **Trim · split · merge · ripple delete · duplicate · freeze frame · detach audio**.
+- **Speed** (0.1×–4×), **reverse**, **keyframe animation** (position, scale, rotation, opacity, volume) with easing.
+- **Crop / rotate / flip / scale**, aspect presets (16:9, 9:16, 1:1, 4:5), PiP via overlay tracks.
+- **Transitions** — crossfade, fade-to-black/white, wipes, slides, circle, zoom, pixelize.
+- **Filters & color grading** — one-click looks, exposure, contrast, saturation, temperature, tint, gamma, RGB **curves editor**, vignette, blur, sharpen, **.cube LUT import**.
+- **Chroma key** (green screen), **masks** (rect/ellipse + feather + invert), **blend modes**.
+- **Text & captions** — styled presets, fonts, outline/background/shadow, animations (fade, rise, pop, typewriter, slide), emoji stickers.
+- **Audio** — volume, fades, 3-band EQ, waveform display, voiceover recording, music/SFX import.
+- **Autosave** to IndexedDB, project library, **.lemonit** project export/import (ZIP with media), **SRT** caption export.
+
+### Export
+- **MP4** (H.264/AAC), **WebM** (VP8/Opus, alpha supported), **GIF** (two-pass palette), **MP3**.
+- 480p → **4K**, adjustable fps (12–60) and bitrate, quality presets, social aspect presets, whole-timeline or selection range.
+- **WebCodecs + GPU acceleration** where available, with a full **FFmpeg.wasm fallback** — the same WebGL renderer draws preview and export, so what you see is what you get.
+- No watermark, ever.
+
+### On-device AI (offline after first download)
+| Feature | Engine |
+|---|---|
+| Auto captions (99 languages) + SRT | Whisper tiny/base via transformers.js |
+| Background removal / person cutout | MODNet |
+| Noise suppression / voice cleanup | RNNoise (bundled wasm) |
+| Text-to-speech voiceover | SpeechT5 |
+| Scene detection (auto-split) | histogram analysis, model-free |
+| Silence removal (ripple) | RMS analysis, model-free |
+| Auto reframe to 9:16 | motion-centroid tracking, model-free |
+| Object tracking for text/stickers | patch correlation, model-free |
+| Upscale 2× + sharpen | FFmpeg lanczos + unsharp |
+| Stabilization | FFmpeg deshake |
+
+Models run on **WebGPU** when available (fp16) and fall back to **wasm CPU** (q8). Weights are cached by the browser after the first download — the **Model Manager** lets you pick sizes, pre-download, delete, and see storage usage. All inference happens in Web Workers; the UI never freezes.
+
+---
+
+## Run it
+
+Requires **Node 20+**.
+
+```bash
+npm install        # also copies the FFmpeg wasm core into public/ffmpeg
+npm run dev        # dev server on http://localhost:5173
+```
+
+Production build + local preview:
+
+```bash
+npm run build      # type-check + Vite build + service worker generation
+npm run preview    # serve dist/ on http://localhost:4173
+```
+
+Deploy `dist/` to any static host (GitHub Pages, Netlify, Cloudflare Pages, IPFS…). `base: './'` means it works under any sub-path. Serve over **HTTPS** (or localhost) — service workers, WebCodecs, WebGPU and the microphone all require a secure context.
+
+### Tests
+
+```bash
+npm run test:wasm     # boots the real FFmpeg wasm core in Node, probes filters/encoders
+npm run test:graphs   # ↑ plus 22 end-to-end export-graph encodes (transitions, overlays, GIF, MP3…)
+npm run test:store    # 20 state-machine tests: undo/redo, split, ripple, keyframes, tracks
+```
+
+### Regenerate PWA icons
+
+```bash
+npm run icons      # sharp renders the lemon mark into public/icons/*
+```
+
+---
+
+## Desktop apps & releases
+
+Lemonit also ships as a native desktop app (the same web build wrapped in
+Electron). The desktop shell serves the app from a custom `lemonit://` secure
+origin, so IndexedDB projects persist across launches and WebCodecs / WebGPU /
+microphone all work — with **no network port and no backend**.
+
+### Supported targets
+
+| OS | x86_64 | x86 (32-bit) | ARM64 | ARM32 |
+|----|:------:|:------------:|:-----:|:-----:|
+| Windows | ✅ | ✅ | ✅ | — |
+| Linux | ✅ | — | ✅ | ✅ |
+| macOS | ✅ | — | ✅ | — |
+
+Eight targets total. The empty cells don't exist: Chromium/Electron never
+produced Windows-on-ARM32, 32-bit-x86 Linux, or 32-bit/ARM32 macOS builds.
+Desktop packages pin **Electron 43** (the last line shipping the 32-bit runtimes).
+
+### Build desktop packages locally
+
+```bash
+npm run build                 # web build -> dist/
+npm run icons:desktop         # icon.png / icon.ico / icon.icns
+npm run desktop:stage         # packages all 8 targets into desktop-out/
+npm run desktop:collect       # zips + raw .wasm + SHA256SUMS -> release-assets/
+```
+
+`@electron/packager` cross-packages every target from one machine (it downloads
+prebuilt Chromium+Node runtimes; no native compilation, no wine). To build a
+single target: `node scripts/package-desktop.mjs linux-x64`.
+
+### Automated releases (GitHub Actions)
+
+`.github/workflows/release.yml` builds, tests, packages all targets, and
+publishes a GitHub Release with the archives **plus the raw `.wasm` modules**
+(`ffmpeg-core.wasm` + glue, `ort-wasm-simd-threaded.jsep.wasm`, `rnnoise.wasm`)
+and a `SHA256SUMS.txt`. Trigger it by pushing a version tag:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+…or run it manually from the Actions tab (`workflow_dispatch`). macOS builds
+are unsigned — right-click → Open the first launch (or
+`xattr -dr com.apple.quarantine Lemonit.app`).
+
+---
+
+## The wasm modules
+
+Lemonit ships **prebuilt wasm** — you don't need Emscripten or Rust to build or run it:
+
+| Module | Source | How it gets here |
+|---|---|---|
+| `public/ffmpeg/core/ffmpeg-core.{js,wasm}` (~31 MB) | [`@ffmpeg/core`](https://www.npmjs.com/package/@ffmpeg/core) (single-threaded build of FFmpeg 6 with x264, vpx, lame, opus, freetype…) | `scripts/copy-ffmpeg.mjs` runs on `npm install` and copies it from `node_modules` |
+| ONNX Runtime Web (~21 MB) | bundled inside `@huggingface/transformers` | Vite emits it into `dist/assets/`; the service worker caches it on first use |
+| RNNoise (~112 KB) | `@jitsi/rnnoise-wasm` | imported with Vite `?url`, emitted as an asset |
+
+**Why single-threaded FFmpeg?** The multi-threaded core needs `SharedArrayBuffer`, which requires COOP/COEP headers that most static hosts (and iOS Safari embeds) won't send. The ST core works everywhere; heavy lifting is chunked in workers and accelerated by WebCodecs/WebGPU when present.
+
+**Building FFmpeg yourself** (optional — only if you want different codecs):
+
+```bash
+git clone https://github.com/ffmpegwasm/ffmpeg.wasm
+cd ffmpeg.wasm && ./build.sh   # needs Emscripten SDK; see their README
+# then replace public/ffmpeg/core/ffmpeg-core.{js,wasm} with your build
+```
+
+The Node test harness (`scripts/test-wasm.mjs`) documents exactly how the core is booted outside a browser (worker shims + `wasmBinary`), which is also a useful reference for custom integrations.
+
+---
+
+## Browser compatibility
+
+| Browser | Editing & preview | Export | AI |
+|---|---|---|---|
+| **Chrome / Edge 113+** (desktop) | ✅ full | ✅ WebCodecs GPU + wasm fallback | ✅ WebGPU (fast) or wasm |
+| **Chrome Android 113+** | ✅ touch UI, pinch zoom, bottom sheets | ✅ WebCodecs where supported | ✅ wasm (WebGPU on flagship devices) |
+| **Safari 16.4+ / iOS 16.4+** | ✅ | ✅ WebCodecs (Safari 16.4+) or wasm fallback | ✅ wasm (WebGPU in Safari 18+ / iOS 18+) |
+| **Firefox 130+** | ✅ | ✅ WebCodecs (H.264 may fall back to wasm) | ✅ wasm |
+
+Requirements: WebAssembly + WebGL2 (universal in the above). Optional accelerators degrade gracefully: **WebCodecs** → FFmpeg.wasm export; **WebGPU** → ONNX wasm CPU; **IndexedDB persistence** is requested but not required. Install as a PWA via the browser's install button / the ⬇ button in the top bar (iOS: Share → Add to Home Screen).
+
+Known limits: the wasm core is single-threaded, so very long 4K exports are slow on low-end phones — use the WebCodecs engine (Auto picks it when available) or export at 1080p. VP9 wasm encoding is disabled (memory); WebM uses VP8, or VP9 via WebCodecs where supported.
+
+---
+
+## Architecture
+
+```
+src/
+├── types.ts               # shared data model (Project → Tracks → Clips, Assets)
+├── state/store.ts         # zustand store; commit() = undoable project mutations
+├── db.ts / db-lut.ts      # IndexedDB: media blobs, projects, waveforms, LUTs
+├── lib/                   # defaults, presets, keyframe math, high-level actions
+├── engine/
+│   ├── media.ts           # import, probe, thumbnails, waveforms, proxies
+│   ├── renderer.ts        # WebGL2 compositor: color, curves, LUT, chroma, masks,
+│   │                      #   blends, transitions — used by BOTH preview & export
+│   ├── shaders.ts         # GLSL sources
+│   ├── player.ts          # realtime playback clock + audio graph
+│   ├── audioRender.ts     # OfflineAudioContext mix (volume/fades/EQ/keyframes)
+│   ├── exporter.ts        # WebCodecs → mp4-muxer/webm-muxer, or FFmpeg fallback
+│   ├── exportGraph.ts     # pure builder: project → FFmpeg filter_complex graph
+│   ├── ffmpeg.ts          # lazy FFmpeg.wasm singleton (worker)
+│   └── projectIO.ts       # .lemonit ZIP, SRT export
+├── ai/
+│   ├── worker.ts          # Whisper / MODNet / SpeechT5 in a dedicated worker
+│   ├── aiClient.ts        # RPC client + audio extraction helpers
+│   ├── rnnoise.ts         # noise suppression worker wrapper
+│   ├── vision.ts          # model-free scene/silence/reframe/tracking analysis
+│   ├── bake.ts            # FFmpeg bakes: stabilize, upscale, bg-removal → alpha WebM
+│   └── models.ts          # model registry, variants, cache management
+├── components/            # React UI: timeline, preview, inspector, dock panels…
+├── hooks/                 # keyboard shortcuts, autosave
+└── styles/app.css         # design system, dark/light, responsive ≤860px
+```
+
+**Design rules**
+- The project is plain JSON; the timeline never touches pixels. Undo = snapshot swap.
+- One renderer for preview and export ⇒ WYSIWYG. Effects that FFmpeg can't express per-frame (keyframed transforms, animated text, exotic blends) are pre-baked to PNG sequences/alpha WebM by the same renderer, then composited by the export graph.
+- All heavy work (decode, encode, AI) runs in workers; the main thread only draws and handles input.
+- Everything is cached: app shell (precache), FFmpeg core + ONNX runtime (CacheFirst), model weights (CacheFirst + transformers.js cache), media (IndexedDB).
+
+## License
+
+MIT — do anything, no attribution required. Bundled components keep their own licenses (FFmpeg LGPL/GPL build flags per @ffmpeg/core, RNNoise BSD, model weights per their Hugging Face cards).
