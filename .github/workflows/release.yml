@@ -61,11 +61,14 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq rpm nsis squashfs-tools desktop-file-utils
-          # appimagetool is itself an AppImage; CI has no FUSE, so it is run with
-          # APPIMAGE_EXTRACT_AND_RUN=1 (set by the packager).
-          curl -fsSL -o /usr/local/bin/appimagetool \
-            https://github.com/AppImage/AppImageKit/releases/download/13/appimagetool-x86_64.AppImage
-          chmod +x /usr/local/bin/appimagetool
+          # appimagetool is itself an AppImage; CI has no FUSE, so the packager
+          # runs it with APPIMAGE_EXTRACT_AND_RUN=1. Pinned to a stable release:
+          # the old AppImageKit/13 assets were renamed to obsolete-*.
+          curl -fsSL --retry 3 -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          test -s /tmp/appimagetool || { echo "::error title=appimagetool::download is empty"; exit 1; }
+          sudo install -m 755 /tmp/appimagetool /usr/local/bin/appimagetool
+          APPIMAGE_EXTRACT_AND_RUN=1 appimagetool --version || true
 
       - name: Build installers (.deb / .rpm / AppImage / tar.gz / Windows setup)
         run: node scripts/package-installers.mjs

@@ -67,7 +67,6 @@ function desktopEntry(exec, { appImage = false } = {}) {
     'Categories=AudioVideo;Video;AudioVideoEditing;Graphics;',
     'Keywords=video;editor;photo;timeline;ffmpeg;',
     'StartupWMClass=Lemonit',
-    'MimeType=application/x-lemonit;',
     appImage ? 'X-AppImage-Version=' + VERSION : '',
   ].filter(Boolean).join('\n') + '\n';
 }
