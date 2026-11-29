@@ -488,6 +488,22 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: var(--surface-3);
 .photo-aspect:hover { border-color: var(--accent); }
 .photo-toolbar { flex-shrink: 0; }
 
+/* GPU diagnostics (shown instead of a dead "WebGL unavailable" message) */
+.gpu-error {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 18px; text-align: center; background: var(--surface-1); overflow: auto; z-index: 5;
+}
+.gpu-error .ge-title { font-weight: 700; font-size: 14px; }
+.gpu-error .ge-msg { font-size: 12.5px; color: var(--text); max-width: 46ch; }
+.gpu-error .ge-detail { font-size: 12px; color: var(--text-dim); max-width: 52ch; line-height: 1.5; }
+.gpu-error .ge-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
+.gpu-error .ge-tech {
+  margin-top: 6px; padding: 10px; text-align: left; font-size: 11px; line-height: 1.6; color: var(--text-dim);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  max-width: 100%; overflow-wrap: anywhere; max-height: 40%; overflow: auto;
+}
+.gpu-error .ge-hint { margin-top: 6px; opacity: 0.85; }
+
 /* Native (APK) update UI */
 .update-banner {
   position: fixed; top: calc(var(--topbar-h) + env(safe-area-inset-top) + 8px); left: 50%; transform: translateX(-50%);

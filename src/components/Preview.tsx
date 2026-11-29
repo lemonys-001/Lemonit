@@ -4,6 +4,7 @@ import { useStore } from '../state/store';
 import { player } from '../engine/player';
 import { formatTime, projectDuration } from '../lib/utils';
 import { IconPlay, IconPause, IconPrev, IconNext, IconFilm } from './Icons';
+import { GpuError } from './GpuError';
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -15,7 +16,10 @@ export function Preview() {
   const setTime = useStore((s) => s.setTime);
   const setPlaying = useStore((s) => s.setPlaying);
   const [fit, setFit] = useState({ w: 640, h: 360 });
-  const [webglOk, setWebglOk] = useState(true);
+  const gpuError = useStore((s) => s.ui.gpuError);
+  // Bumping this remounts the <canvas>, which is the only reliable way to get a
+  // fresh GPU context after one has been lost or refused.
+  const [canvasKey, setCanvasKey] = useState(0);
   const pickMode = useStore((s) => s.ui.pickMode);
   const assets = useStore((s) => s.assets);
 
@@ -52,13 +56,9 @@ export function Preview() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    try {
-      player.attach(canvas);
-    } catch {
-      setWebglOk(false);
-    }
+    player.attach(canvas);
     return () => player.detach();
-  }, []);
+  }, [canvasKey]);
 
   // fit canvas into the stage
   useEffect(() => {
@@ -91,18 +91,16 @@ export function Preview() {
     <div className="preview">
       <div className="preview-stage" ref={stageRef}>
         <div className="preview-canvas-wrap" ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
-          <canvas ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
+          <canvas key={canvasKey} ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
           {pickMode && <div className="badge" style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)' }}>Click the object to track</div>}
-          {!hasContent && (
+          {!hasContent && !gpuError && (
             <div className="preview-empty">
               <IconFilm />
               <div>Import media to start editing</div>
               <div className="small faint">Drag files here or use the Edit tab</div>
             </div>
           )}
-          {!webglOk && (
-            <div className="preview-empty"><div>WebGL2 is required for the preview.</div></div>
-          )}
+          {gpuError && <GpuError onRetry={() => setCanvasKey((k) => k + 1)} />}
         </div>
         <div className="preview-badge">
           <span className="badge">{project.settings.width}×{project.settings.height}</span>

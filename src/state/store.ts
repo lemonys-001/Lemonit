@@ -28,6 +28,9 @@ export interface UIState {
   snapEnabled: boolean;
   autosaveAt: number | null;
   pickMode: { clipId: string } | null;
+  /** Set when the GPU refuses/fails a context or shader, so the UI can explain
+   *  the real reason instead of a generic "WebGL unavailable". */
+  gpuError: { message: string; detail: string; gpu: string } | null;
 }
 
 interface Store {
@@ -139,6 +142,7 @@ export const useStore = create<Store>((set, get) => ({
     snapEnabled: true,
     autosaveAt: null,
     pickMode: null,
+    gpuError: null,
   },
   toasts: [],
   busy: null,

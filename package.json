@@ -2,7 +2,7 @@
   "name": "lemonit",
   "private": true,
   "version": "1.1.0",
-  "description": "Lemonit — a free, local-first video & photo editor PWA with on-device AI. No backend, no accounts, no watermark.",
+  "description": "Lemonit \u2014 a free, local-first video & photo editor PWA with on-device AI. No backend, no accounts, no watermark.",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/copy-ffmpeg.mjs",
@@ -16,6 +16,7 @@
     "test:photo": "node scripts/test-photo.mjs",
     "test:update": "node scripts/test-update.mjs",
     "test:native": "node scripts/test-native-file.mjs",
+    "test:gpu": "node scripts/test-gpu.mjs",
     "test:wasm": "node scripts/test-wasm.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "icons:desktop": "node scripts/make-desktop-icons.mjs",

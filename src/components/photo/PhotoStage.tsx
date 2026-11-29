@@ -21,6 +21,8 @@ export function PhotoStage() {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [stage, setStage] = useState({ w: 640, h: 480 });
   const [err, setErr] = useState<string | null>(null);
+  const [canvasKey, setCanvasKey] = useState(0);
+  const [version, setVersion] = useState(0);
 
   const effectiveEdit = compare ? defaultPhotoEdit() : edit;
   const out = useMemo(() => (meta ? photoOutputSize(meta, effectiveEdit, 1) : { w: 4, h: 3 }), [meta, effectiveEdit]);
@@ -33,15 +35,29 @@ export function PhotoStage() {
   }, [stage, out]);
 
   const ready = !!meta && !!img && !err;
+  // `version` bumps when the renderer is (re)created or the GPU context returns,
+  // so the preview repaints instead of staying blank after a retry.
 
-  // create renderer once (canvas is always mounted below)
+  // Create the renderer on mount (the canvas is always mounted below). Bumping
+  // canvasKey remounts the canvas, giving a fresh GPU context on retry.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    try { rendererRef.current = new Renderer(canvas, { alpha: true }); }
-    catch { setErr('WebGL2 is required for the photo editor.'); }
+    try {
+      const r = new Renderer(canvas, { alpha: true });
+      r.onContextChange = (ok) => {
+        if (ok) { setErr(null); setVersion((v) => v + 1); }
+        else setErr(r.error?.message ?? 'The graphics context was lost. Press Retry.');
+      };
+      rendererRef.current = r;
+      setErr(null);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      const error = e as Error & { detail?: string };
+      setErr([error.message, error.detail].filter(Boolean).join(' '));
+    }
     return () => { rendererRef.current?.dispose(); rendererRef.current = null; };
-  }, []);
+  }, [canvasKey]);
 
   // load active image
   useEffect(() => {
@@ -80,12 +96,12 @@ export function PhotoStage() {
     void renderPhoto(renderer, o.canvas, o.canvas.width, o.canvas.height, effectiveEdit, rw, rh, {
       transparent: meta.hasAlpha, background: '#000000', sourceVersion: o.version,
     }).catch((e) => setErr((e as Error).message));
-  }, [img, meta, effectiveEdit, fit]);
+  }, [img, meta, effectiveEdit, fit, version]);
 
   return (
     <div className="photo-stage" ref={stageRef}>
       <div className={`photo-canvas-wrap ${meta?.hasAlpha ? 'checker' : ''}`} style={{ width: fit.w, height: fit.h, opacity: ready ? 1 : 0 }}>
-        <canvas ref={canvasRef} className="photo-canvas" style={{ width: '100%', height: '100%' }} />
+        <canvas key={canvasKey} ref={canvasRef} className="photo-canvas" style={{ width: '100%', height: '100%' }} />
       </div>
       {(!meta || !img) && !err && (
         <div className="photo-empty">
@@ -94,7 +110,12 @@ export function PhotoStage() {
           <div className="small faint">Use the Import button below or drag an image here</div>
         </div>
       )}
-      {err && <div className="photo-empty"><div>{err}</div></div>}
+      {err && (
+        <div className="photo-empty">
+          <div>{err}</div>
+          <button className="btn primary sm" style={{ marginTop: 10 }} onClick={() => setCanvasKey((k) => k + 1)}>Retry</button>
+        </div>
+      )}
       {ready && (
         <div className="photo-stage-badge">
           <span className="badge">{out.w}×{out.h}</span>
