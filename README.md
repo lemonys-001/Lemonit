@@ -3,6 +3,16 @@
 **A free, local-first video editor that runs entirely in your browser.**
 No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
 
+### 🌐 Live app & docs
+
+- **Editor:** https://lemonys-001.github.io/Lemonit/
+- **Documentation:** https://lemonys-001.github.io/Lemonit/docs/
+- **Desktop downloads:** https://github.com/lemonys-001/Lemonit/releases
+
+The hosted editor serves its `.wasm` engines (FFmpeg, ONNX Runtime, RNNoise)
+statically and works offline after the first load. The documentation site is
+built from [`docs/`](docs/) and deployed alongside the app on GitHub Pages.
+
 ---
 
 ## Features

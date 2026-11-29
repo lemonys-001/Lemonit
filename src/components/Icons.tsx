@@ -61,6 +61,7 @@ export const IconReverse = (p: P) => <svg {...base(p)}><path d="M17 2l4 4-4 4M3 
 export const IconFreeze = (p: P) => <svg {...base(p)}><path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-2 3h4zM12 22l-2-3h4z" /></svg>;
 export const IconMerge = (p: P) => <svg {...base(p)}><path d="M8 3v6a4 4 0 0 0 4 4 4 4 0 0 0 4-4V3M12 13v8M8 21h8" /></svg>;
 export const IconInfo = (p: P) => <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>;
+export const IconBook = (p: P) => <svg {...base(p)}><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19a2 2 0 0 1 2-2h13" /><path d="M9 7h6" /></svg>;
 export const IconCheck = (p: P) => <svg {...base(p)}><path d="M5 13l4 4L19 7" /></svg>;
 export const IconKeyboard = (p: P) => <svg {...base(p)}><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg>;
 export const IconInstall = (p: P) => <svg {...base(p)}><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M12 6v8M9 11l3 3 3-3M11 18h2" /></svg>;

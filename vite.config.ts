@@ -39,7 +39,9 @@ export default defineConfig({
         globIgnores: ['ffmpeg/**'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/ffmpeg\//],
+        // Never serve the app shell for the wasm core or the docs site.
+        // Match anywhere in the path so this works under a sub-path (Pages).
+        navigateFallbackDenylist: [/\/ffmpeg\//, /\/docs\//],
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,

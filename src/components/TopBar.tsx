@@ -1,7 +1,10 @@
 /** Top bar: branding, project name, history, theme, install, export. */
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
-import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon } from './Icons';
+import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook } from './Icons';
+
+/** Hosted documentation (opens in a new tab / the system browser on desktop). */
+const DOCS_URL = 'https://lemonys-001.github.io/Lemonit/docs/';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -71,6 +74,7 @@ export function TopBar() {
         <button className="icon-btn" onClick={() => setUI({ showProjects: true })} title="Projects"><IconFolder /></button>
         <button className="icon-btn" onClick={() => setUI({ showModelManager: true })} title="AI models"><IconChip /></button>
         <button className="icon-btn" onClick={() => setUI({ showShortcuts: true })} title="Shortcuts (?)"><IconKeyboard /></button>
+        <button className="icon-btn" onClick={() => window.open(DOCS_URL, '_blank', 'noopener')} title="Documentation"><IconBook /></button>
       </div>
       <button className="icon-btn" onClick={toggleTheme} title="Toggle theme">{theme === 'dark' ? <IconSun /> : <IconMoon />}</button>
       {!installed && (
