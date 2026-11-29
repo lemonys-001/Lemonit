@@ -13,6 +13,7 @@ import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils'
 const MAX_HISTORY = 80;
 
 export interface UIState {
+  mode: 'video' | 'photo';
   tab: TabId;
   theme: Theme;
   dockWidth: number;      // px, desktop left panel
@@ -93,6 +94,7 @@ interface Store {
 
   // ---- ui ----
   setUI: (patch: Partial<UIState>) => void;
+  setMode: (m: 'video' | 'photo') => void;
   setTab: (t: TabId) => void;
   toggleTheme: () => void;
   toast: (text: string, kind?: Toast['kind'], progress?: number) => number;
@@ -122,6 +124,7 @@ export const useStore = create<Store>((set, get) => ({
   scrollX: 0,
   exportSettings: defaultExport(),
   ui: {
+    mode: (localStorage.getItem('lemonit-mode') as 'video' | 'photo') || 'video',
     tab: 'edit',
     theme: (localStorage.getItem('lemonit-theme') as Theme) || 'dark',
     dockWidth: 300,
@@ -497,6 +500,10 @@ export const useStore = create<Store>((set, get) => ({
   setScrollX: (x) => set({ scrollX: Math.max(0, x) }),
 
   setUI: (patch) => set({ ui: { ...get().ui, ...patch } }),
+  setMode: (m) => {
+    localStorage.setItem('lemonit-mode', m);
+    set({ ui: { ...get().ui, mode: m, sheet: null } });
+  },
   setTab: (t) => {
     const { ui } = get();
     if (window.innerWidth < 860) {

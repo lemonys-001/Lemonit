@@ -18,12 +18,15 @@ Open the **AI** tab. The badge at the top shows whether you're on **WebGPU**
 | **Scene Detection** | Splits a clip at shot changes | histogram analysis |
 | **Silence Removal** | Ripple-deletes quiet gaps | RMS analysis |
 | **Auto Reframe** | Keeps the subject centered in 9:16 | motion tracking |
-| **Object Tracking** | Makes text/stickers follow a point you click | patch correlation |
+| **Object Tracking** | Makes text/stickers/overlays follow a point you click | patch correlation |
+| **Auto Color** | Balances exposure, contrast & color cast | histogram analysis |
 | **Enhance & Upscale** | 2× resolution + sharpening | FFmpeg lanczos/unsharp |
 | **Stabilize** | Reduces camera shake | FFmpeg deshake |
 
-The last five are **model-free** — they analyze frames/audio directly, so they
-need no download and work instantly.
+The scene, silence, reframe, tracking, auto-color, enhance and stabilize tools
+are **model-free** — they analyze frames/audio directly, so they need no
+download and work instantly. Photo AI tools live in the
+[photo editor](photo.html).
 
 ## Auto captions
 
@@ -52,8 +55,25 @@ the original asset is untouched.
 ## Object tracking
 
 Run **Object Tracking**, then **click the object** in the preview. Lemonit
-tracks it across the clip and attaches a follower (a selected text/sticker clip,
-or a new marker) with position keyframes.
+tracks it across the clip and attaches a follower — a selected text/sticker or
+image overlay, or a new pin marker — with smoothed position keyframes. The
+track is averaged and decimated so the motion is steady rather than jittery.
+
+## Auto color
+
+Select a video clip and run **Auto Color**. Lemonit samples a representative
+frame, builds a histogram, and applies gentle exposure, contrast and
+temperature corrections (plus a small saturation pop). It's model-free and
+instant — a great starting point before manual grading. The same heuristic
+powers **Auto Enhance** in the [photo editor](photo.html).
+
+## AI for photos
+
+The [photo editor](photo.html) has its own AI tab:
+
+- **Auto Enhance** — histogram-based balance + sharpening (no download).
+- **Remove Background** — MODNet cutout saved as a transparent PNG, keeping the
+  original photo. Uses the same matting model as video background removal.
 
 ## Model manager
 

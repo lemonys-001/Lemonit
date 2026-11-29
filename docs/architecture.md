@@ -8,8 +8,10 @@ heavy work runs in workers.
 src/
 ├── types.ts            # Project → Tracks → Clips, Assets (the data model)
 ├── state/store.ts      # zustand store; commit() = undoable project mutations
+├── state/photoStore.ts # photo-editor store (per-photo edits + own undo history)
+├── photo/              # photo data model, pure edit geometry, IndexedDB autosave
 ├── db.ts / db-lut.ts   # IndexedDB: media blobs, projects, waveforms, LUTs
-├── lib/                # defaults, presets, keyframe math, high-level actions
+├── lib/                # defaults, presets, keyframe math, histogram, actions
 ├── engine/
 │   ├── media.ts        # import, probe, thumbnails, waveforms, proxies
 │   ├── renderer.ts     # WebGL2 compositor (color, curves, LUT, chroma, masks,
@@ -20,15 +22,20 @@ src/
 │   ├── exporter.ts     # WebCodecs → muxers, or FFmpeg fallback
 │   ├── exportGraph.ts  # pure builder: project → FFmpeg filter_complex graph
 │   ├── ffmpeg.ts       # lazy FFmpeg.wasm singleton (worker)
+│   ├── photoRender.ts  # photo preview/export via the SAME renderer (alpha-aware)
 │   └── projectIO.ts    # .lemonit ZIP, SRT export
 ├── ai/
 │   ├── worker.ts       # Whisper / MODNet / SpeechT5 in a dedicated worker
 │   ├── aiClient.ts     # RPC client + audio extraction helpers
 │   ├── rnnoise.ts      # noise suppression worker wrapper
 │   ├── vision.ts       # model-free scene/silence/reframe/tracking analysis
+│   ├── tracking.ts     # pure track smoothing → keyframes / bounds
+│   ├── autoColor.ts    # histogram auto-grade for video clips
+│   ├── photoAI.ts      # photo background removal + auto-enhance
 │   ├── bake.ts         # FFmpeg bakes: stabilize, upscale, bg-removal → alpha
 │   └── models.ts       # model registry, variants, cache management
 ├── components/         # React UI: timeline, preview, inspector, dock panels
+│   └── photo/          # photo editor: stage, filmstrip, tools panel, curves
 ├── hooks/              # keyboard shortcuts, autosave
 └── styles/app.css      # design system, dark/light, responsive
 ```
@@ -41,7 +48,9 @@ src/
 2. **One renderer, WYSIWYG.** `renderer.ts` (WebGL2) composites every frame for
    both the live preview and the export. Effects that FFmpeg can't express
    per-frame are pre-baked to PNG sequences / alpha WebM by the same renderer,
-   then composited by the export graph.
+   then composited by the export graph. The **photo editor reuses this exact
+   renderer** (with an alpha canvas + straight-alpha draw) so a photo's grading,
+   curves, crop and transforms are identical in preview and export.
 3. **Workers for heavy work.** Decoding, encoding and AI run off the main
    thread; the UI only draws and handles input.
 4. **Everything is cached.** App shell (precache), FFmpeg core + ONNX runtime

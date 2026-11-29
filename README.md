@@ -1,7 +1,9 @@
 # 🍋 Lemonit
 
-**A free, local-first video editor that runs entirely in your browser.**
+**A free, local-first video & photo editor with on-device AI that runs entirely in your browser.**
 No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
+
+> **v1.1** adds a full **photo editor** (adjust, crop, looks, AI cutout & auto-enhance, PNG/JPEG/WebP export), **auto color** for video, smoother **object tracking**, and a refined **mobile/touch** experience.
 
 ### 🌐 Live app & docs
 
@@ -30,6 +32,15 @@ built from [`docs/`](docs/) and deployed alongside the app on GitHub Pages.
 - **Audio** — volume, fades, 3-band EQ, waveform display, voiceover recording, music/SFX import.
 - **Autosave** to IndexedDB, project library, **.lemonit** project export/import (ZIP with media), **SRT** caption export.
 
+### Photo editor (v1.1)
+- **Video / Photo mode switch** in the top bar; a dedicated, non-destructive photo workspace with its own undo history and per-photo autosave.
+- **Adjust** — exposure, contrast, gamma, saturation, temperature, tint, sharpen, blur, vignette and per-channel **RGB curves**.
+- **Crop** — aspect presets (1:1, 4:5, 5:4, 3:2, 2:3, 16:9, 9:16), 90° rotate, flip H/V, **straighten** (auto-cover), manual edge trim.
+- **Looks** — one-tap presets + histogram **Auto** enhance.
+- **AI** — background removal → transparent PNG cutout, and model-free auto-enhance.
+- **Export** — PNG / JPEG / WebP, quality control, 0.25×–4× **scale/upscale**, JPEG flatten background.
+- Reuses the **same WebGL renderer** as video, so preview and export are pixel-identical. Hold-to-compare original.
+
 ### Export
 - **MP4** (H.264/AAC), **WebM** (VP8/Opus, alpha supported), **GIF** (two-pass palette), **MP3**.
 - 480p → **4K**, adjustable fps (12–60) and bitrate, quality presets, social aspect presets, whole-timeline or selection range.
@@ -46,7 +57,10 @@ built from [`docs/`](docs/) and deployed alongside the app on GitHub Pages.
 | Scene detection (auto-split) | histogram analysis, model-free |
 | Silence removal (ripple) | RMS analysis, model-free |
 | Auto reframe to 9:16 | motion-centroid tracking, model-free |
-| Object tracking for text/stickers | patch correlation, model-free |
+| Object tracking for text/stickers/overlays | patch correlation + smoothing, model-free |
+| Auto color (exposure/contrast/cast) | histogram analysis, model-free |
+| Photo background removal → transparent PNG | MODNet |
+| Photo auto-enhance | histogram analysis, model-free |
 | Upscale 2× + sharpen | FFmpeg lanczos + unsharp |
 | Stabilization | FFmpeg deshake |
 
@@ -78,6 +92,8 @@ Deploy `dist/` to any static host (GitHub Pages, Netlify, Cloudflare Pages, IPFS
 npm run test:wasm     # boots the real FFmpeg wasm core in Node, probes filters/encoders
 npm run test:graphs   # ↑ plus 22 end-to-end export-graph encodes (transitions, overlays, GIF, MP3…)
 npm run test:store    # 20 state-machine tests: undo/redo, split, ripple, keyframes, tracks
+npm run test:serve    # 16 tests: desktop lemonit:// protocol handler (MIME, traversal guard, SPA)
+npm run test:photo    # 55 tests: photo geometry, histogram/auto-color, tracking, photo store
 ```
 
 ### Regenerate PWA icons

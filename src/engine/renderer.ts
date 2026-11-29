@@ -19,6 +19,7 @@ export interface DrawItem {
   sourceVersion?: number; // bump to re-upload static sources (text canvases)
   opacityOverride?: number;
   transformOverride?: { x?: number; y?: number; scale?: number; rotation?: number };
+  noBlend?: boolean;      // photo mode: write straight RGBA (preserve cutout alpha)
 }
 
 const BLEND_INDEX: Record<string, number> = {
@@ -75,9 +76,9 @@ export class Renderer {
   private height = 0;
   private disposed = false;
 
-  constructor(public canvas: HTMLCanvasElement) {
+  constructor(public canvas: HTMLCanvasElement, opts?: { alpha?: boolean }) {
     const gl = canvas.getContext('webgl2', {
-      alpha: false,
+      alpha: opts?.alpha ?? false,
       antialias: false,
       preserveDrawingBuffer: true,
       premultipliedAlpha: false,
@@ -352,7 +353,8 @@ export class Renderer {
       this.setQuad(q.cx, q.cy, q.hw, q.hh, q.rot, uv, clip.flipH, clip.flipV);
     }
 
-    if (blendIdx === 4) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
+    if (item.noBlend) { gl.disable(gl.BLEND); }
+    else if (blendIdx === 4) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
     else if (needsDest) { gl.disable(gl.BLEND); }
     else { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
 

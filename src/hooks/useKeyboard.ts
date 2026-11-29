@@ -1,6 +1,7 @@
 /** Global keyboard shortcuts (desktop). */
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
+import { usePhotoStore } from '../state/photoStore';
 import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll } from '../lib/actions';
 import { projectDuration, downloadBlob } from '../lib/utils';
 
@@ -11,6 +12,19 @@ export function useKeyboard() {
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
       const s = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
+
+      // Photo mode has its own history + a much smaller shortcut surface.
+      if (s.ui.mode === 'photo') {
+        const p = usePhotoStore.getState();
+        if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) p.redo(); else p.undo(); return; }
+        if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); p.redo(); return; }
+        if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); p.setTool('export'); return; }
+        if (e.key === 'Escape') { p.setCompare(false); return; }
+        if (e.key === '[') { e.preventDefault(); p.rotate(-1); return; }
+        if (e.key === ']') { e.preventDefault(); p.rotate(1); return; }
+        return;
+      }
+
       const fps = s.project.settings.fps;
 
       if (mod && e.key.toLowerCase() === 'z') {

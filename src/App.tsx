@@ -13,6 +13,7 @@ import { ModelManager } from './components/ModelManager';
 import { Onboarding } from './components/Onboarding';
 import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
+import { PhotoApp } from './components/photo/PhotoApp';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useAutosave } from './hooks/useAutosave';
@@ -28,6 +29,7 @@ const TAB_TITLES: Record<string, string> = {
 
 export default function App() {
   const ui = useStore((s) => s.ui);
+  const mode = useStore((s) => s.ui.mode);
   const selection = useStore((s) => s.selection);
   const setUI = useStore((s) => s.setUI);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 860);
@@ -62,6 +64,7 @@ export default function App() {
   useEffect(() => {
     const onDrop = async (e: DragEvent) => {
       if (e.defaultPrevented) return;
+      if (useStore.getState().ui.mode === 'photo') return; // photo editor handles its own drops
       if (e.dataTransfer?.files?.length) {
         e.preventDefault();
         const { added } = await importFiles(e.dataTransfer.files);
@@ -96,8 +99,10 @@ export default function App() {
   const inspectorVisible = !isMobile && ui.inspectorOpen && selection.length > 0;
 
   return (
-    <div className="app">
+    <div className={`app ${mode === 'photo' ? 'photo-mode' : ''}`}>
       <TopBar />
+      {mode === 'photo' && <PhotoApp />}
+      {mode === 'video' && (<>
       <div
         className={`main ${isMobile ? 'no-dock' : ''}`}
         style={{
@@ -136,6 +141,7 @@ export default function App() {
           <Inspector />
         </Sheet>
       )}
+      </>)}
 
       <ContextMenu />
       <Toasts />
