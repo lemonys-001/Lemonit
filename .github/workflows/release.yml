@@ -43,15 +43,7 @@ jobs:
 
       - name: Run engine + store + photo + GPU + packaging tests
         run: |
-          npm run test:store
-          npm run test:serve
-          npm run test:photo
-          npm run test:graphs
-          npm run test:update
-          npm run test:native
-          npm run test:gpu
-          npm run test:installers
-          npm run test:installsh
+          node scripts/ci-test.mjs store serve photo graphs update native gpu installers installsh
 
       - name: Generate desktop icons
         run: node scripts/make-desktop-icons.mjs

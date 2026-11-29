@@ -63,10 +63,7 @@ jobs:
 
       - name: Test app logic + update checker
         run: |
-          npm run test:store
-          npm run test:photo
-          npm run test:update
-          npm run test:native
+          node scripts/ci-test.mjs store photo update native gpu
 
       - name: Build web app + docs + sync into Android
         run: |
