@@ -76,8 +76,8 @@ jobs:
           cat > RELEASE_BODY.md <<'EOF'
           ## Lemonit ${{ steps.tag.outputs.name }}
 
-          Free, local-first video editor. No backend, no accounts, no watermark —
-          everything (editing, encoding, AI) runs on your device.
+          Free, local-first video & photo editor. No backend, no accounts, no
+          watermark — everything (editing, encoding, AI) runs on your device.
 
           ### Desktop downloads
 
