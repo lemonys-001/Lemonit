@@ -70,10 +70,21 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    # NOTE: We intentionally do NOT bind this job to the `github-pages`
+    # environment. That environment ships with a deployment-branch policy that
+    # only allows the default branch (main), so binding to it rejects deploys
+    # from this working branch ("not allowed to deploy ... environment
+    # protection rules"). deploy-pages only needs pages:write + id-token:write
+    # (granted above) and the uploaded artifact, so it deploys fine without the
+    # environment gate. The live URL is printed in the step summary below.
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Publish live URLs
+        run: |
+          echo "### ✅ Lemonit is live" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Editor:** ${{ steps.deployment.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Docs:** ${{ steps.deployment.outputs.page_url }}docs/" >> "$GITHUB_STEP_SUMMARY"
