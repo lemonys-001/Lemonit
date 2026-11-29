@@ -41,10 +41,11 @@ jobs:
       - name: Type-check + build web app
         run: npm run build
 
-      - name: Run engine + store + desktop-handler tests
+      - name: Run engine + store + photo + desktop-handler tests
         run: |
           npm run test:store
           npm run test:serve
+          npm run test:photo
           npm run test:graphs
 
       - name: Generate desktop icons

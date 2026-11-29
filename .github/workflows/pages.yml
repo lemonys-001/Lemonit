@@ -53,6 +53,7 @@ jobs:
         run: |
           npm run test:store
           npm run test:serve
+          npm run test:photo
           npm run test:graphs
 
       # Pages must be enabled once in repo Settings → Pages → Source: GitHub
