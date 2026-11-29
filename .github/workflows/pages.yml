@@ -55,10 +55,11 @@ jobs:
           npm run test:serve
           npm run test:graphs
 
+      # Pages must be enabled once in repo Settings → Pages → Source: GitHub
+      # Actions (the Actions token cannot create the site itself). After that,
+      # this step just reads the site configuration.
       - name: Setup Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
