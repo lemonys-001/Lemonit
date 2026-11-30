@@ -103,7 +103,7 @@ npm run test:photo    # 55 photo geometry / histogram / tracking / store tests
 npm run test:update   # 26 native version-compare + update-check tests
 npm run test:native   # 31 Android file-saving tests
 npm run test:gpu      # 43 GLSL portability, context fallback, sampler-unit wiring
-npm run test:a11y     # 185 contrast / focus / target-size / dialog / keyboard / token / deploy tests
+npm run test:a11y     # 188 contrast / focus / target-size / dialog / keyboard / token / deploy tests
 npm run test:installers  # 129 packaging tests
 npm run test:installsh   # 26 install.sh tests
 ```

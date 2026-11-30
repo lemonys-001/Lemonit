@@ -122,6 +122,26 @@ jobs:
               echo "::error title=Offline asset::MISSING $pat"; MISSING=1
             fi
           done
+          # Presence is not correctness: v1.2.0 bundled every asset and was
+          # signed, yet shipped a bare `.overlay` rule that turned the Overlay
+          # track (class="track overlay") into a full-screen blurred veil. Check
+          # the CSS that is actually inside the APK, not just the source tree.
+          echo "--- bundled CSS: track-kind collisions ---"
+          CSS=$(grep -oE 'assets/public/assets/index-[^ ]*\.css' apk-contents.txt | head -1)
+          if [ -n "$CSS" ]; then
+            unzip -p "$APK" "$CSS" > apk-app.css
+            for kind in overlay video audio text; do
+              if grep -Eq "(^|[[:space:],}])\.${kind}[[:space:]]*[,{]" apk-app.css; then
+                echo "::error title=CSS collision::bare .${kind} rule in the APK would hijack the ${kind} track"
+                MISSING=1
+              else
+                echo "::notice title=CSS collision::no bare .${kind} rule in the bundled CSS"
+              fi
+            done
+          else
+            echo "::error title=Bundled CSS::no assets/index-*.css found inside the APK"
+            MISSING=1
+          fi
           [ "$MISSING" -eq 0 ] || exit 1
 
       - name: Rename APK
