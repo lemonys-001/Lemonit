@@ -359,6 +359,34 @@ ok('.empty uses --surface-2', /\.preview-canvas-wrap\.empty\s*\{[^}]*background:
 ok('the canvas is hidden, not unmounted (GPU context survives)',
   /\.preview-canvas-wrap\.empty \.preview-canvas\s*\{[^}]*visibility: hidden/.test(css));
 
+console.log('\n— boot watchdog (a failed load must not be a black screen) —');
+ok('index.html installs a boot watchdog', html.includes("id='boot-fail'") || html.includes('boot-fail'));
+ok('the watchdog announces itself', /panel\.setAttribute\('role', 'alert'\)/.test(html));
+ok('it offers a reload', html.includes("id='boot-retry'") || html.includes('boot-retry'));
+ok('it offers a cache reset', html.includes('boot-reset'));
+ok('the watchdog buttons meet the 44px floor', /#boot-fail button \{[^}]*min-height: 44px/.test(html));
+ok('it stands down once the app mounts', /if \(!document\.getElementById\('boot'\)\) return/.test(html));
+ok('it waits generously before declaring a stall', /setTimeout\(function \(\) \{ stall\(''\); \}, 15000\)/.test(html));
+// The reset must never touch user data: projects/media live in IndexedDB.
+ok('the reset clears CacheStorage', /caches\.delete\(k\)/.test(html));
+ok('the reset unregisters service workers', /r\.unregister\(\)/.test(html));
+ok('the reset never deletes IndexedDB', !/deleteDatabase/.test(html));
+ok('the reset says projects are unaffected', /projects and media are stored separately/.test(html));
+
+console.log('\n— version consistency across web, lockfile and APK —');
+{
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+  const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
+  const gradle = await readFile('android/app/build.gradle', 'utf8');
+  const vName = /versionName "([^"]+)"/.exec(gradle)[1];
+  const vCode = Number(/versionCode (\d+)/.exec(gradle)[1]);
+  eq('lockfile root version matches package.json', lock.version, pkg.version);
+  eq('lockfile packages[""] version matches too', lock.packages[''].version, pkg.version);
+  eq('android versionName matches package.json', vName, pkg.version);
+  const [maj, min, pat] = pkg.version.split('.').map(Number);
+  eq('android versionCode encodes the version', vCode, maj * 10000 + min * 100 + pat);
+}
+
 console.log('\n— one deploy source of truth —');
 const pages = await readFile('.github/workflows/pages.yml', 'utf8');
 ok('Pages deploys from main only', /branches: \[main\]/.test(pages));

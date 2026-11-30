@@ -17,12 +17,83 @@
       html, body { margin: 0; background: #0b0d10; }
       #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #0b0d10; color: #f5d90a; font-family: system-ui, sans-serif; font-weight: 700; letter-spacing: -0.02em; }
       #boot svg { width: 26px; height: 26px; }
+      /* Boot watchdog: if the bundle never mounts, say so instead of leaving a
+         black screen with no controls. */
+      #boot-fail { display: none; flex-direction: column; align-items: center; gap: 12px; max-width: 340px; padding: 0 24px; text-align: center; color: #e9ecf1; font-family: system-ui, sans-serif; font-weight: 400; font-size: 14px; line-height: 1.5; }
+      #boot.stalled { flex-direction: column; }
+      #boot.stalled #boot-fail { display: flex; }
+      #boot-fail strong { font-weight: 700; font-size: 16px; color: #f5d90a; }
+      #boot-fail .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+      #boot-fail button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #39414f; background: #1b1f26; color: #e9ecf1; font: inherit; font-weight: 600; cursor: pointer; }
+      #boot-fail button.primary { background: #f5d90a; border-color: #f5d90a; color: #14171c; }
+      #boot-fail code { font-size: 12px; color: #909aaa; word-break: break-word; }
     </style>
   </head>
   <body>
     <!-- The lemon SVG mark, not a decorative emoji: same path as IconLemon. -->
     <div id="root"><div id="boot"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16.5 3.5c2 0 4 2 4 4 0 5-4 11-9.5 13-3 1-6-1-6.5-4C3.5 11 9 4.5 14 3.7c.8-.1 1.7-.2 2.5-.2z" fill="#f5d90a"/><path d="M16.5 3.5c2 0 4 2 4 4 0 5-4 11-9.5 13-3 1-6-1-6.5-4C3.5 11 9 4.5 14 3.7c.8-.1 1.7-.2 2.5-.2z" stroke="#c9a800" stroke-width="1"/><path d="M8 13c2-3 5-5.5 8-6.5" stroke="#fffbe6" stroke-width="1.4" stroke-linecap="round"/></svg><span>Lemonit</span></div></div>
     <noscript>Lemonit is a local-first video editor that requires JavaScript and WebAssembly.</noscript>
+    <script>
+      // A silent black screen is the worst failure mode: the shell paints, the
+      // bundle 404s (e.g. a stale service-worker precache after a redeploy) and
+      // nothing ever replaces #boot. Surface it, with a way out.
+      (function () {
+        var boot = document.getElementById('boot');
+        if (!boot) return;
+        var panel = document.createElement('div');
+        panel.id = 'boot-fail';
+        panel.setAttribute('role', 'alert');
+        panel.innerHTML =
+          '<strong>Lemonit could not finish loading</strong>' +
+          '<span>The app files did not load. This usually clears up on a retry.</span>' +
+          '<span class="row"><button type="button" class="primary" id="boot-retry">Reload</button>' +
+          '<button type="button" id="boot-reset">Clear cached files</button></span>' +
+          '<span>Clearing cached files re-downloads the app. Your projects and media are stored separately and are not affected.</span>' +
+          '<code id="boot-why"></code>';
+        boot.appendChild(panel);
+
+        var why = '';
+        function stall(reason) {
+          if (!document.getElementById('boot')) return;   // mounted already
+          if (reason) { why = String(reason).slice(0, 180); }
+          var el = document.getElementById('boot-why');
+          if (el && why) el.textContent = why;
+          boot.classList.add('stalled');
+        }
+        // Only report real load failures early; otherwise wait generously so a
+        // slow phone is never told it failed while it is still working.
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) stall('Failed to load ' + (t.src || t.href || 'a required file'));
+          else if (e && e.message) stall(e.message);
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          stall(e && e.reason && (e.reason.message || e.reason));
+        });
+        setTimeout(function () { stall(''); }, 15000);
+
+        document.getElementById('boot-retry').addEventListener('click', function () { location.reload(); });
+        document.getElementById('boot-reset').addEventListener('click', function () {
+          // CacheStorage only holds the app shell and wasm runtimes. Projects
+          // and media live in IndexedDB, which is deliberately left alone.
+          var done = function () { location.reload(); };
+          try {
+            var jobs = [];
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+                return Promise.all(rs.map(function (r) { return r.unregister(); }));
+              }));
+            }
+            if (window.caches && caches.keys) {
+              jobs.push(caches.keys().then(function (ks) {
+                return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+              }));
+            }
+            Promise.all(jobs).then(done, done);
+          } catch (err) { done(); }
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
