@@ -395,6 +395,14 @@ ok('Pages uses a concurrency group', /concurrency:[\s\S]*?group: pages/.test(pag
 ok('Pages uploads dist', /upload-pages-artifact@[\s\S]*?path: dist/.test(pages));
 ok('Pages deploys with deploy-pages', /actions\/deploy-pages@/.test(pages));
 ok('Vite keeps relative asset paths', (await readFile('vite.config.ts', 'utf8')).includes("base: './'"));
+{
+  // The APK shipped v1.2.0 with every asset present and a valid signature, but
+  // broken CSS. The APK job must inspect the bundled stylesheet, not just list it.
+  const android = await readFile('.github/workflows/android.yml', 'utf8');
+  ok('the APK job extracts the bundled CSS', /unzip -p "\$APK" "\$CSS"/.test(android));
+  ok('the APK job checks every track kind for a bare rule', /for kind in overlay video audio text/.test(android));
+  ok('a collision fails the APK build', /CSS collision[\s\S]{0,200}MISSING=1/.test(android));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
