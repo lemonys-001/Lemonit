@@ -95,7 +95,10 @@ export function Preview() {
   return (
     <div className="preview">
       <div className="preview-stage" ref={stageRef}>
-        <div className="preview-canvas-wrap" ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
+        {/* `empty` swaps the raw project background for a theme surface so the
+            empty-state copy has guaranteed contrast. The canvas stays mounted
+            (visibility only) so the GPU context is never torn down. */}
+        <div className={`preview-canvas-wrap ${!hasContent && !gpuError ? 'empty' : ''}`} ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
           <canvas key={canvasKey} ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
           {pickMode && <div className="badge" style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)' }}>Click the object to track</div>}
           {!hasContent && !gpuError && (

@@ -14,7 +14,27 @@ export function ContextMenu() {
     const close = () => setUI({ contextMenu: null });
     window.addEventListener('pointerdown', close);
     window.addEventListener('blur', close);
-    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('blur', close); };
+
+    // A long-press opens this menu under the finger. Lifting the finger then
+    // synthesises mousedown/mouseup/click at that same point, which lands on
+    // whichever item is there — often Delete or Ripple delete. Swallow clicks
+    // for a moment so opening the menu can never also trigger an item.
+    let ghost: ((e: MouseEvent) => void) | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (ctx.viaTouch) {
+      ghost = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
+      window.addEventListener('click', ghost, true);
+      timer = setTimeout(() => {
+        if (ghost) window.removeEventListener('click', ghost, true);
+        ghost = null;
+      }, 700);
+    }
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('blur', close);
+      if (ghost) window.removeEventListener('click', ghost, true);
+      if (timer) clearTimeout(timer);
+    };
   }, [ctx, setUI]);
 
   if (!ctx) return null;

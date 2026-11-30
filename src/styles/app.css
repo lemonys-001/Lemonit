@@ -47,7 +47,7 @@
   --sp-7: 48px;
   /* Timeline track head width — read by Timeline.tsx so the playhead, ruler
      ticks and drop indicator stay aligned when the head widens for touch. */
-  --track-head-w: 92px;
+  --track-head-w: 128px;
   --tap: 44px;
   --font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'SF Mono', ui-monospace, 'Cascadia Code', 'Courier New', monospace;
@@ -208,6 +208,12 @@ button { cursor: pointer; }
 }
 .preview-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: var(--sp-3); position: relative; }
 .preview-canvas-wrap { position: relative; max-width: 100%; max-height: 100%; display: flex; box-shadow: var(--shadow); border-radius: 6px; overflow: hidden; background: #000; }
+/* With no clips the canvas only paints the project background, which the user
+   can set to anything — the empty-state copy had no guaranteed contrast. Hide
+   the canvas (it stays mounted, so the GPU context survives) and put the copy
+   on a theme surface instead. Real frames and export are untouched. */
+.preview-canvas-wrap.empty { background: var(--surface-2); }
+.preview-canvas-wrap.empty .preview-canvas { visibility: hidden; }
 .preview-canvas { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); color: var(--text-faint); pointer-events: none; }
 .preview-empty svg { width: 46px; height: 46px; opacity: 0.5; }
@@ -243,8 +249,9 @@ button { cursor: pointer; }
 }
 .track-head .tname { font-size: var(--fs-sm); font-weight: var(--fw-strong); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track-head .tbtns { display: flex; gap: 2px; }
-.track-head .tbtns .icon-btn { width: 22px; height: 22px; }
-.track-head .tbtns .icon-btn svg { width: 13px; height: 13px; }
+/* 26px clears the 24px minimum in WCAG 2.2 AA 2.5.8; 22px did not. */
+.track-head .tbtns .icon-btn { width: 26px; height: 26px; }
+.track-head .tbtns .icon-btn svg { width: 15px; height: 15px; }
 .track-lane { position: relative; flex: 1; min-height: 100%; }
 .track.video .track-lane, .track.overlay .track-lane { height: 64px; }
 .track.text .track-lane { height: 40px; }
@@ -295,7 +302,10 @@ button { cursor: pointer; }
 .playhead-handle { position: absolute; top: 0; width: 14px; height: 26px; left: -7px; cursor: ew-resize; pointer-events: auto; z-index: 16; }
 .snap-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--lime); z-index: 14; pointer-events: none; }
 .drop-indicator { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--info); z-index: 14; pointer-events: none; }
-.timeline-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-faint); font-size: var(--fs-md); pointer-events: none; }
+/* Anchored to .timeline-scroll (the visible viewport), not .timeline-inner
+   (>=800px wide). padding-left keeps the text centred in the lane area rather
+   than under the sticky track heads. */
+.timeline-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 var(--sp-3) 0 calc(var(--track-head-w) + var(--sp-3)); color: var(--text-faint); font-size: var(--fs-md); pointer-events: none; text-align: center; }
 
 /* ---------- bottom toolbar ---------- */
 .toolbar {
@@ -523,7 +533,24 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
   .topbar .show-mobile { display: inline-flex; }
   .tab-btn { min-width: 0; flex: 1; padding: var(--sp-1) var(--sp-1); }
   .tab-btn span { font-size: var(--fs-sm); }
+  /* One row, never two. 7 x 44px + 4px padding = 312px, so it still fits at
+     320px. Ripple delete / duplicate stay in the clip context menu and on
+     Shift+Del / Ctrl+D; the duration readout is already in the transport. */
+  .timeline-toolbar {
+    flex-wrap: nowrap; height: var(--tap); padding: 0 2px; gap: 0;
+    border-bottom: none;
+  }
+  .timeline-toolbar > * { flex-shrink: 0; }
+  .timeline-toolbar .spacer { flex: 1; min-width: 0; }
+  .timeline-toolbar .divider-v,
+  .timeline-toolbar .tl-meta,
+  .timeline-toolbar .tl-ripple,
+  .timeline-toolbar .tl-dup { display: none; }
+
+  /* Narrow screens: 2 x 26px buttons per row instead of one 110px row. */
+  :root { --track-head-w: 104px; }
   .track-head { width: var(--track-head-w); }
+  .track-head .tbtns { flex-wrap: wrap; }
   .preview-stage { padding: var(--sp-2); }
   .kbd-grid { grid-template-columns: 1fr; }
   /* 3 columns made each card ~110px wide with a 24px menu button; 2 keeps
@@ -585,7 +612,11 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 /* GPU diagnostics (shown instead of a dead "WebGL unavailable" message) */
 .gpu-error {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--sp-2); padding: var(--sp-4); text-align: center; background: var(--surface-1); overflow: auto; z-index: 5;
+  gap: var(--sp-2); padding: var(--sp-4); text-align: center; overflow: auto; z-index: 5;
+  /* --surface-1 was never defined, so this computed to rgba(0,0,0,0) and the
+     panel let the canvas paint straight through its own text. Opaque surface +
+     a border keeps it readable over any project background. */
+  background: var(--surface); border: 1px solid var(--border);
 }
 .gpu-error .ge-title { font-weight: var(--fw-strong); font-size: var(--fs-md); }
 .gpu-error .ge-msg { font-size: var(--fs-md); color: var(--text); max-width: 46ch; }

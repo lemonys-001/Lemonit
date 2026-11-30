@@ -193,13 +193,15 @@ export function Timeline() {
       <div className="timeline-toolbar">
         <button className="icon-btn" onClick={splitAtPlayhead} title="Split at playhead (S)" aria-label="Split at playhead"><IconSplit /></button>
         <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection)} title="Delete (Del)" aria-label="Delete selected clips"><IconTrash /></button>
-        <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection, true)} title="Ripple delete (Shift+Del)" aria-label="Ripple delete selected clips"><IconRipple /></button>
-        <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().duplicateClips(selection)} title="Duplicate (Ctrl+D)" aria-label="Duplicate selected clips"><IconCopy /></button>
+        {/* Hidden below 860px: both live in the clip context menu and on
+            Shift+Del / Ctrl+D, so the toolbar can stay one row. */}
+        <button className="icon-btn tl-ripple" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection, true)} title="Ripple delete (Shift+Del)" aria-label="Ripple delete selected clips"><IconRipple /></button>
+        <button className="icon-btn tl-dup" disabled={!selection.length} onClick={() => useStore.getState().duplicateClips(selection)} title="Duplicate (Ctrl+D)" aria-label="Duplicate selected clips"><IconCopy /></button>
         <div className="divider-v" />
         <button className={`icon-btn ${snapEnabled ? 'active' : ''}`} onClick={() => setUI({ snapEnabled: !snapEnabled })}
           title="Snapping" aria-label="Snapping" aria-pressed={snapEnabled}><IconMagnet /></button>
         <div className="spacer" />
-        <span className="small faint mono">{selClips.length ? `${selClips.length} selected` : formatTime(duration)}</span>
+        <span className="small faint mono tl-meta">{selClips.length ? `${selClips.length} selected` : formatTime(duration)}</span>
         <div className="divider-v" />
         <button className="icon-btn" onClick={() => setZoom(zoom / 1.3)} title="Zoom out (-)" aria-label="Zoom out"><IconZoomOut /></button>
         <button className="icon-btn" onClick={fitZoom} title="Fit timeline" aria-label="Fit timeline to width"><span className="small" style={{ fontWeight: 'var(--fw-strong)' }}>Fit</span></button>
@@ -232,9 +234,6 @@ export function Timeline() {
             {project.tracks.map((track) => (
               <TrackRow key={track.id} track={track} zoom={zoom} snap={snap} setSnapLine={setSnapLine} />
             ))}
-            {project.tracks.every((t) => t.clips.length === 0) && (
-              <div className="timeline-empty" style={{ left: HEAD_W }}>Drop media here, or import from the Edit tab</div>
-            )}
           </div>
 
           {/* playhead */}
@@ -249,6 +248,13 @@ export function Timeline() {
           {snapLine !== null && <div className="snap-line" style={{ left: HEAD_W + snapLine * zoom }} />}
           {dropX !== null && <div className="drop-indicator" style={{ left: HEAD_W + dropX }} />}
         </div>
+
+        {/* Outside .timeline-inner: that element is >=800px wide, so a hint
+            inside it centred at x~492 on a 390px phone and only "Drop" was
+            visible. Here it centres in the scroll viewport instead. */}
+        {project.tracks.every((t) => t.clips.length === 0) && (
+          <div className="timeline-empty">Drop media here, or import from the Edit tab</div>
+        )}
       </div>
     </div>
   );
@@ -282,7 +288,7 @@ function AddTrackButton() {
   const [open, setOpen] = useState(false);
   const addTrack = useStore((s) => s.addTrack);
   return (
-    <div style={{ position: 'relative' }}>
+    <div className="tl-add" style={{ position: 'relative' }}>
       <button className="icon-btn" onClick={() => setOpen(!open)} title="Add track" aria-label="Add track" aria-expanded={open}><IconPlus /></button>
       {open && (
         <div className="ctx-menu" style={{ position: 'absolute', right: 0, top: 38 }}>
@@ -366,6 +372,11 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const selected = selection.includes(clip.id);
   const drag = useRef<{ mode: 'move' | 'left' | 'right'; startX: number; startY: number; origStart: number; origDur: number; origIn: number; moved: boolean } | null>(null);
+  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearLongPress = useCallback(() => {
+    if (longPress.current !== null) { clearTimeout(longPress.current); longPress.current = null; }
+  }, []);
+  useEffect(() => clearLongPress, [clearLongPress]);
   const [wave, setWave] = useState<Float32Array | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -388,13 +399,31 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
     useStore.getState().beginHistory();
     drag.current = { mode, startX: e.clientX, startY: e.clientY, origStart: clip.start, origDur: clip.duration, origIn: clip.in, moved: false };
     setDragging(true);
+
+    // Long-press opens the clip menu on touch. Ripple delete and Duplicate left
+    // the mobile toolbar to keep it one row, and touch has no right-click, so
+    // without this they would be unreachable on a phone.
+    clearLongPress();
+    if (e.pointerType === 'touch' && mode === 'move') {
+      const { clientX: x, clientY: y } = e;
+      longPress.current = setTimeout(() => {
+        longPress.current = null;
+        drag.current = null;
+        setDragging(false);
+        setSnapLine(null);
+        setUI({ contextMenu: { x, y, clipId: clip.id, viaTouch: true } });
+      }, 500);
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
     const dx = (e.clientX - d.startX) / zoom;
-    if (Math.abs(e.clientX - d.startX) > 3 || Math.abs(e.clientY - d.startY) > 3) d.moved = true;
+    if (Math.abs(e.clientX - d.startX) > 3 || Math.abs(e.clientY - d.startY) > 3) {
+      d.moved = true;
+      clearLongPress(); // a drag is not a long-press
+    }
     const s = useStore.getState();
     const mediaDur = asset?.duration ?? Infinity;
 
@@ -444,6 +473,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    clearLongPress();
     if (drag.current && !drag.current.moved && drag.current.mode === 'move') {
       // simple click already selected
     }
@@ -452,6 +482,8 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
     setSnapLine(null);
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
   };
+
+  const onPointerCancel = () => { clearLongPress(); };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -472,6 +504,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
       onPointerDown={(e) => onPointerDown(e, 'move')}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onContextMenu={onContextMenu}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select([clip.id], e.shiftKey); }

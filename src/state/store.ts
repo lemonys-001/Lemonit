@@ -24,7 +24,9 @@ export interface UIState {
   showShortcuts: boolean;
   showModelManager: boolean;
   showProjects: boolean;
-  contextMenu: { x: number; y: number; clipId: string } | null;
+  // viaTouch marks a menu opened by long-press, so the ghost click that the
+  // finger's release synthesises can be swallowed instead of firing an item.
+  contextMenu: { x: number; y: number; clipId: string; viaTouch?: boolean } | null;
   snapEnabled: boolean;
   autosaveAt: number | null;
   /** Set when the last autosave attempt threw, so the top bar stops claiming "Saved". */

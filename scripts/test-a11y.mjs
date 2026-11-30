@@ -273,5 +273,100 @@ ok('Effects/AI no longer use the sparkles+wand cliche', !toolbar.includes('IconS
 const onboarding = await readFile('src/components/Onboarding.tsx', 'utf8');
 ok('the onboarding dialog has a real title', !onboarding.includes('title=""'));
 
+console.log('\n— undefined CSS tokens (the invisible GPU panel) —');
+// A var(--x) with no declaration and no fallback computes to nothing. That is
+// how .gpu-error ended up with background: rgba(0,0,0,0) over the canvas.
+const declaredTokens = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+const uses = new Map();
+for (const m of css.matchAll(/var\((--[\w-]+)(\s*,)?/g)) {
+  const list = uses.get(m[1]) ?? [];
+  list.push(Boolean(m[2]));
+  uses.set(m[1], list);
+}
+const unresolvable = [...uses.entries()]
+  .filter(([name, fallbacks]) => !declaredTokens.has(name) && !fallbacks.every(Boolean))
+  .map(([name]) => name);
+eq('every var() token is declared or always has a fallback', unresolvable.length, 0);
+if (unresolvable.length) console.log('      ' + unresolvable.join(', '));
+ok('the guard would have caught --surface-1', !declaredTokens.has('--surface-1'));
+ok('.gpu-error has an opaque themed background', /\.gpu-error\s*\{[\s\S]*?background: var\(--surface\);/.test(css));
+ok('.gpu-error has a border', /\.gpu-error\s*\{[\s\S]*?border: 1px solid var\(--border\);/.test(css));
+ok('.gpu-error stays above the canvas', /\.gpu-error\s*\{[\s\S]*?z-index: 5;/.test(css));
+
+console.log('\n— mobile timeline toolbar is one row —');
+const mobileBlock = css.slice(css.indexOf('@media (max-width: 860px)'));
+const mobileTb = /\.timeline-toolbar\s*\{[^}]*\}/.exec(mobileBlock)?.[0] ?? '';
+ok('nowrap below 860px', /flex-wrap: nowrap/.test(mobileTb));
+ok('its height is capped at the tap size', /height: var\(--tap\)/.test(mobileTb));
+ok('children cannot shrink', /\.timeline-toolbar > \*\s*\{[^}]*flex-shrink: 0/.test(mobileBlock));
+for (const hidden of ['.tl-meta', '.tl-ripple', '.tl-dup', '.divider-v']) {
+  ok(`${hidden} is hidden on mobile`, mobileBlock.includes(hidden));
+}
+const tlSrc = await readFile('src/components/Timeline.tsx', 'utf8');
+ok('ripple/duplicate keep their context-menu + shortcut route',
+  (await readFile('src/components/ContextMenu.tsx', 'utf8')).includes('Ripple delete'));
+ok('Add track stays reachable on mobile (not hidden)', !/\.tl-add[^}]*display: none/.test(mobileBlock));
+// overflow:hidden here clipped the Add-track popover to 6px of its 186px.
+ok('the mobile toolbar does not clip the Add-track popover', !/overflow: hidden/.test(mobileTb));
+ok('the toolbar is a fixed-height row, so 7 x 44px cannot wrap', /height: var\(--tap\)/.test(mobileTb));
+ok('the toolbar still renders Add track', tlSrc.includes('<AddTrackButton />'));
+
+console.log('\n— touch reachability of the controls the mobile toolbar dropped —');
+ok('a long-press opens the clip menu on touch', /pointerType === 'touch'[\s\S]{0,400}setTimeout/.test(tlSrc));
+ok('the long-press is cancelled once the pointer moves', /d\.moved = true;[\s\S]{0,80}clearLongPress\(\)/.test(tlSrc));
+ok('the long-press is cancelled on pointerup', /onPointerUp[\s\S]{0,80}clearLongPress\(\)/.test(tlSrc));
+ok('the long-press is cancelled on pointercancel', /onPointerCancel=\{onPointerCancel\}/.test(tlSrc));
+ok('the timer is cleared on unmount', /useEffect\(\(\) => clearLongPress/.test(tlSrc));
+{
+  const ctxSrc = await readFile('src/components/ContextMenu.tsx', 'utf8');
+  // Without this the finger's release clicks Delete / Ripple delete.
+  ok('the ghost click after a long-press is swallowed', /viaTouch[\s\S]{0,400}addEventListener\('click', ghost, true\)/.test(ctxSrc));
+  ok('the ghost-click guard is removed again', /removeEventListener\('click', ghost, true\)/.test(ctxSrc));
+  ok('long-press marks the menu as touch-opened', /viaTouch: true/.test(tlSrc));
+}
+
+console.log('\n— timeline empty hint is in the viewport, not the 800px inner —');
+ok('the hint no longer carries an inline left offset', !/className="timeline-empty" style=/.test(tlSrc));
+ok('it is centred with padding for the track head', /\.timeline-empty\s*\{[^}]*--track-head-w/.test(css));
+{
+  // The hint must be a sibling of .timeline-inner, not a descendant.
+  const innerAt = tlSrc.indexOf('className="timeline-inner"');
+  const hintAt = tlSrc.indexOf('className="timeline-empty"');
+  const scrollClose = tlSrc.indexOf('</div>', tlSrc.indexOf('{dropX !== null'));
+  ok('the hint is rendered after .timeline-inner closes', innerAt > 0 && hintAt > scrollClose, `${innerAt}/${scrollClose}/${hintAt}`);
+}
+
+console.log('\n— desktop target size (WCAG 2.2 AA 2.5.8) —');
+const tb = /\.track-head \.tbtns \.icon-btn\s*\{[^}]*\}/.exec(css)[0];
+const btnPx = Number(/width:\s*(\d+)px/.exec(tb)[1]);
+ok(`track buttons are >= 24px on fine pointers (${btnPx}px)`, btnPx >= 24);
+const iconPx = Number(/width:\s*(\d+)px/.exec(/\.track-head \.tbtns \.icon-btn svg\s*\{[^}]*\}/.exec(css)[0])[1]);
+ok(`their icons are 15-16px (${iconPx}px)`, iconPx >= 15 && iconPx <= 16);
+ok('the coarse 44px floor is untouched', /\.track-head \.tbtns \.icon-btn\s*\{[^}]*width: var\(--tap\)/.test(coarseBlock));
+{
+  // 4 buttons must fit one row: 4*w + 3*gap + 2*padding <= head width.
+  const head = parseInt(dark['--track-head-w'], 10);
+  const need = 4 * btnPx + 3 * 2 + 2 * 8;
+  ok(`the ${head}px track head fits 4 x ${btnPx}px buttons (${need}px needed)`, head >= need);
+}
+
+console.log('\n— empty state and boot fallback —');
+ok('no decorative emoji in the boot fallback', !/\p{Extended_Pictographic}/u.test(html));
+ok('the boot fallback draws the lemon SVG mark', /id="boot"[\s\S]*?<svg/.test(html));
+const preview = await readFile('src/components/Preview.tsx', 'utf8');
+ok('the empty preview swaps to a theme surface', preview.includes("? 'empty' : ''"));
+ok('.empty uses --surface-2', /\.preview-canvas-wrap\.empty\s*\{[^}]*background: var\(--surface-2\)/.test(css));
+ok('the canvas is hidden, not unmounted (GPU context survives)',
+  /\.preview-canvas-wrap\.empty \.preview-canvas\s*\{[^}]*visibility: hidden/.test(css));
+
+console.log('\n— one deploy source of truth —');
+const pages = await readFile('.github/workflows/pages.yml', 'utf8');
+ok('Pages deploys from main only', /branches: \[main\]/.test(pages));
+ok('Pages has the required permissions', /pages: write/.test(pages) && /id-token: write/.test(pages) && /contents: read/.test(pages));
+ok('Pages uses a concurrency group', /concurrency:[\s\S]*?group: pages/.test(pages));
+ok('Pages uploads dist', /upload-pages-artifact@[\s\S]*?path: dist/.test(pages));
+ok('Pages deploys with deploy-pages', /actions\/deploy-pages@/.test(pages));
+ok('Vite keeps relative asset paths', (await readFile('vite.config.ts', 'utf8')).includes("base: './'"));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

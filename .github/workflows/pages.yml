@@ -5,11 +5,12 @@ name: Deploy Pages
 #   https://lemonys-001.github.io/Lemonit/        -> the editor
 #   https://lemonys-001.github.io/Lemonit/docs/   -> the documentation
 #
-# Deploys on push to main and the active working branch, or manually.
-# (The working-branch entry can be removed once it is merged into main.)
+# main is the single source of truth for the live site: every push to main
+# rebuilds and redeploys. (The working-branch trigger was removed once the
+# branch was merged, so the deployed site can always be rebuilt from main.)
 on:
   push:
-    branches: [main, arena/74ef8457-lemonit]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -68,13 +69,12 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # NOTE: We intentionally do NOT bind this job to the `github-pages`
-    # environment. That environment ships with a deployment-branch policy that
-    # only allows the default branch (main), so binding to it rejects deploys
-    # from this working branch ("not allowed to deploy ... environment
-    # protection rules"). deploy-pages only needs pages:write + id-token:write
-    # (granted above) and the uploaded artifact, so it deploys fine without the
-    # environment gate. The live URL is printed in the step summary below.
+    # NOTE: this job is deliberately not bound to the `github-pages`
+    # environment. That environment carries a deployment-branch policy, and
+    # binding to it previously rejected deploys with "not allowed to deploy ...
+    # environment protection rules". deploy-pages only needs pages:write +
+    # id-token:write (granted above) plus the uploaded artifact, so it deploys
+    # without the gate. The live URL is printed in the step summary below.
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
