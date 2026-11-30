@@ -1,14 +1,15 @@
 /** Bottom tab toolbar: Edit / Audio / Text / Effects / AI / Export. */
 import { useStore } from '../state/store';
 import type { TabId } from '../types';
-import { IconScissors, IconMusic, IconText, IconSparkles, IconWand, IconExport } from './Icons';
+import { IconScissors, IconMusic, IconText, IconPalette, IconChip, IconExport } from './Icons';
 
 const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'edit', label: 'Edit', icon: <IconScissors /> },
   { id: 'audio', label: 'Audio', icon: <IconMusic /> },
   { id: 'text', label: 'Text', icon: <IconText /> },
-  { id: 'effects', label: 'Effects', icon: <IconSparkles /> },
-  { id: 'ai', label: 'AI', icon: <IconWand /> },
+  // Palette/chip describe what the tabs do; sparkles+wand said nothing.
+  { id: 'effects', label: 'Effects', icon: <IconPalette /> },
+  { id: 'ai', label: 'AI', icon: <IconChip /> },
   { id: 'export', label: 'Export', icon: <IconExport /> },
 ];
 
@@ -16,9 +17,10 @@ export function Toolbar() {
   const tab = useStore((s) => s.ui.tab);
   const setTab = useStore((s) => s.setTab);
   return (
-    <nav className="toolbar">
+    <nav className="toolbar" aria-label="Editor panels">
       {TABS.map((t) => (
-        <button key={t.id} className={`tab-btn ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+        <button key={t.id} className={`tab-btn ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}
+          aria-label={t.label} aria-current={tab === t.id ? 'true' : undefined}>
           {t.icon}
           <span>{t.label}</span>
         </button>

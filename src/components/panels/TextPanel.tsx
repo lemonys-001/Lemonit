@@ -30,7 +30,8 @@ export function TextPanel() {
       <div className="panel-section">
         <div className="panel-label">Styles</div>
         {PRESETS.map((p) => (
-          <div key={p.label} className="text-preset" onClick={() => add(p.style)}>
+          <button key={p.label} type="button" className="text-preset" style={{ width: '100%' }}
+            onClick={() => add(p.style)} aria-label={`Add ${p.label} text`}>
             <div style={{
               fontSize: 18, fontWeight: p.style.weight ?? 700, color: p.style.color ?? '#fff',
               fontFamily: p.style.font ?? 'Inter', background: p.style.bg ?? 'transparent',
@@ -39,7 +40,7 @@ export function TextPanel() {
               WebkitTextStroke: p.style.stroke ? `1px ${p.style.stroke}` : undefined,
             }}>{p.preview}</div>
             <div className="small faint" style={{ marginTop: 4 }}>{p.label}</div>
-          </div>
+          </button>
         ))}
       </div>
       <div className="panel-section">
@@ -49,7 +50,7 @@ export function TextPanel() {
             <div className="small faint" style={{ margin: '4px 2px' }}>{set.label}</div>
             <div className="sticker-grid">
               {set.items.map((s, i) => (
-                <button key={i} className="sticker-btn" onClick={() => add({ content: s, size: 0.16, shadow: false, animation: 'pop', font: 'Inter' })}>{s}</button>
+                <button key={i} className="sticker-btn" aria-label={`Add ${s} sticker`} onClick={() => add({ content: s, size: 0.16, shadow: false, animation: 'pop', font: 'Inter' })}>{s}</button>
               ))}
             </div>
           </div>

@@ -13,10 +13,14 @@ import { ModelManager } from './components/ModelManager';
 import { Onboarding } from './components/Onboarding';
 import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
+import { MoreMenu } from './components/MoreMenu';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { PhotoApp } from './components/photo/PhotoApp';
+import { UpdateBanner } from './components/UpdateBanner';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useAutosave } from './hooks/useAutosave';
-import { loadLastProject } from './db';
+import { loadLastProject, requestPersistence } from './db';
 import { importFiles } from './engine/media';
 import { addAssetToTimeline } from './lib/actions';
 import { clamp } from './lib/utils';
@@ -28,6 +32,7 @@ const TAB_TITLES: Record<string, string> = {
 
 export default function App() {
   const ui = useStore((s) => s.ui);
+  const mode = useStore((s) => s.ui.mode);
   const selection = useStore((s) => s.selection);
   const setUI = useStore((s) => s.setUI);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 860);
@@ -49,6 +54,16 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // The inspector sheet is only meaningful while something is selected; if the
+  // selection empties (delete, undo, new project) drop the stale sheet flag so
+  // the next selection does not pop it open unasked.
+  useEffect(() => {
+    if (selection.length === 0) setShowInspectorSheet(false);
+  }, [selection.length]);
+
+  // Ask the browser not to evict our IndexedDB media under storage pressure.
+  useEffect(() => { void requestPersistence().catch(() => false); }, []);
+
   // load last autosaved project once
   useEffect(() => {
     if (loadedRef.current) return;
@@ -62,6 +77,7 @@ export default function App() {
   useEffect(() => {
     const onDrop = async (e: DragEvent) => {
       if (e.defaultPrevented) return;
+      if (useStore.getState().ui.mode === 'photo') return; // photo editor handles its own drops
       if (e.dataTransfer?.files?.length) {
         e.preventDefault();
         const { added } = await importFiles(e.dataTransfer.files);
@@ -96,8 +112,10 @@ export default function App() {
   const inspectorVisible = !isMobile && ui.inspectorOpen && selection.length > 0;
 
   return (
-    <div className="app">
+    <div className={`app ${mode === 'photo' ? 'photo-mode' : ''}`}>
       <TopBar />
+      {mode === 'photo' && <PhotoApp />}
+      {mode === 'video' && (<>
       <div
         className={`main ${isMobile ? 'no-dock' : ''}`}
         style={{
@@ -118,16 +136,23 @@ export default function App() {
       <Toolbar />
 
       {/* mobile tab sheet */}
-      {isMobile && ui.sheet && ui.sheet !== 'inspector' && (
+      {isMobile && ui.sheet && ui.sheet !== 'inspector' && ui.sheet !== 'more' && (
         <Sheet title={TAB_TITLES[ui.sheet] ?? 'Tools'} onClose={() => setUI({ sheet: null })}>
           <PanelContent />
+        </Sheet>
+      )}
+
+      {/* mobile overflow menu: Projects / Models / Shortcuts / Docs / Install */}
+      {isMobile && ui.sheet === 'more' && (
+        <Sheet title="More" onClose={() => setUI({ sheet: null })}>
+          <MoreMenu />
         </Sheet>
       )}
 
       {/* mobile inspector access */}
       {isMobile && selection.length > 0 && !ui.sheet && (
         <button className="btn primary" style={{ position: 'fixed', right: 14, bottom: `calc(var(--toolbar-h) + 14px + env(safe-area-inset-bottom))`, zIndex: 60, boxShadow: 'var(--shadow)' }}
-          onClick={() => setShowInspectorSheet(true)}>
+          onClick={() => setShowInspectorSheet(true)} aria-label="Adjust selected clip">
           <IconSliders style={{ width: 16, height: 16 }} /> Adjust
         </button>
       )}
@@ -136,8 +161,11 @@ export default function App() {
           <Inspector />
         </Sheet>
       )}
+      </>)}
 
       <ContextMenu />
+      <ConfirmDialog />
+      <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}
       {ui.showOnboarding && <Onboarding />}

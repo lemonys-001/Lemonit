@@ -1,8 +1,12 @@
 /** Global keyboard shortcuts (desktop). */
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
+import { usePhotoStore } from '../state/photoStore';
 import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll } from '../lib/actions';
 import { projectDuration, downloadBlob } from '../lib/utils';
+
+/** Elements that own their own Space/Enter/Arrow behaviour. */
+const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]';
 
 export function useKeyboard() {
   useEffect(() => {
@@ -11,6 +15,30 @@ export function useKeyboard() {
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
       const s = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
+
+      // A dialog owns the keyboard while it is open: its own handler does
+      // Escape/Tab, and shortcuts must not fire at the project behind it.
+      if (s.confirm || s.ui.showProjects || s.ui.showOnboarding || s.ui.showShortcuts || s.ui.showModelManager || s.ui.sheet) return;
+
+      // Never steal activation keys from a focused control — Space on a
+      // button must press that button, not toggle playback.
+      const onControl = !!target.closest?.(INTERACTIVE);
+      if (onControl && (e.key === ' ' || e.key === 'Enter' || e.key === 'Spacebar')) return;
+      // Arrows/Home/End belong to sliders, listboxes and details summaries.
+      if (onControl && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+
+      // Photo mode has its own history + a much smaller shortcut surface.
+      if (s.ui.mode === 'photo') {
+        const p = usePhotoStore.getState();
+        if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) p.redo(); else p.undo(); return; }
+        if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); p.redo(); return; }
+        if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); p.setTool('export'); return; }
+        if (e.key === 'Escape') { p.setCompare(false); return; }
+        if (e.key === '[') { e.preventDefault(); p.rotate(-1); return; }
+        if (e.key === ']') { e.preventDefault(); p.rotate(1); return; }
+        return;
+      }
+
       const fps = s.project.settings.fps;
 
       if (mod && e.key.toLowerCase() === 'z') {

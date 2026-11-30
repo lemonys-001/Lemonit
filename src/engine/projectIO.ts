@@ -9,7 +9,7 @@ import { getMediaBlob, getMediaURL } from './media';
 import { putMedia } from '../db';
 import { putLut, getLut } from '../db-lut';
 import { useStore } from '../state/store';
-import { uid } from '../lib/utils';
+import { uid, downloadBlob } from '../lib/utils';
 import { srtTime } from '../lib/defaults';
 import { extForAsset } from './exportGraph';
 
@@ -100,10 +100,5 @@ export async function importProjectFile(file: File): Promise<void> {
 export function downloadSRT(captions: { start: number; end: number; text: string }[], filename: string) {
   const body = captions.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join('\n');
   const blob = new Blob([body], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  downloadBlob(blob, filename);
 }

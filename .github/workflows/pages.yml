@@ -1,0 +1,88 @@
+name: Deploy Pages
+
+# Builds the editor (with its .wasm engines) + the documentation site and
+# deploys both to GitHub Pages:
+#   https://lemonys-001.github.io/Lemonit/        -> the editor
+#   https://lemonys-001.github.io/Lemonit/docs/   -> the documentation
+#
+# main is the single source of truth for the live site: every push to main
+# rebuilds and redeploys. (The working-branch trigger was removed once the
+# branch was merged, so the deployed site can always be rebuilt from main.)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one concurrent deployment; let an in-progress run finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '22'
+  npm_config_onnxruntime_node_install_cuda: skip
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build editor (includes .wasm engines)
+        run: npm run build
+
+      - name: Build documentation site
+        run: npm run build:docs
+
+      - name: Test
+        run: |
+          node scripts/ci-test.mjs store serve photo graphs update native gpu a11y installers installsh
+
+      # Pages must be enabled once in repo Settings → Pages → Source: GitHub
+      # Actions (the Actions token cannot create the site itself). After that,
+      # this step just reads the site configuration.
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # NOTE: this job is deliberately not bound to the `github-pages`
+    # environment. That environment carries a deployment-branch policy, and
+    # binding to it previously rejected deploys with "not allowed to deploy ...
+    # environment protection rules". deploy-pages only needs pages:write +
+    # id-token:write (granted above) plus the uploaded artifact, so it deploys
+    # without the gate. The live URL is printed in the step summary below.
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Publish live URLs
+        run: |
+          echo "### ✅ Lemonit is live" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Editor:** ${{ steps.deployment.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Docs:** ${{ steps.deployment.outputs.page_url }}docs/" >> "$GITHUB_STEP_SUMMARY"

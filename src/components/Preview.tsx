@@ -4,6 +4,7 @@ import { useStore } from '../state/store';
 import { player } from '../engine/player';
 import { formatTime, projectDuration } from '../lib/utils';
 import { IconPlay, IconPause, IconPrev, IconNext, IconFilm } from './Icons';
+import { GpuError } from './GpuError';
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -15,7 +16,10 @@ export function Preview() {
   const setTime = useStore((s) => s.setTime);
   const setPlaying = useStore((s) => s.setPlaying);
   const [fit, setFit] = useState({ w: 640, h: 360 });
-  const [webglOk, setWebglOk] = useState(true);
+  const gpuError = useStore((s) => s.ui.gpuError);
+  // Bumping this remounts the <canvas>, which is the only reliable way to get a
+  // fresh GPU context after one has been lost or refused.
+  const [canvasKey, setCanvasKey] = useState(0);
   const pickMode = useStore((s) => s.ui.pickMode);
   const assets = useStore((s) => s.assets);
 
@@ -52,13 +56,9 @@ export function Preview() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    try {
-      player.attach(canvas);
-    } catch {
-      setWebglOk(false);
-    }
+    player.attach(canvas);
     return () => player.detach();
-  }, []);
+  }, [canvasKey]);
 
   // fit canvas into the stage
   useEffect(() => {
@@ -66,8 +66,13 @@ export function Preview() {
     if (!stage) return;
     const compute = () => {
       const rect = stage.getBoundingClientRect();
-      const availW = rect.width - 28;
-      const availH = rect.height - 28;
+      // Read the stage's real padding instead of hard-coding 2x14px, so the
+      // canvas fit follows the spacing scale (and the mobile override).
+      const cs = getComputedStyle(stage);
+      const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      const availW = rect.width - padX;
+      const availH = rect.height - padY;
       const ar = project.settings.width / project.settings.height;
       let w = availW, h = availW / ar;
       if (h > availH) { h = availH; w = availH * ar; }
@@ -90,19 +95,20 @@ export function Preview() {
   return (
     <div className="preview">
       <div className="preview-stage" ref={stageRef}>
-        <div className="preview-canvas-wrap" ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
-          <canvas ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
+        {/* `empty` swaps the raw project background for a theme surface so the
+            empty-state copy has guaranteed contrast. The canvas stays mounted
+            (visibility only) so the GPU context is never torn down. */}
+        <div className={`preview-canvas-wrap ${!hasContent && !gpuError ? 'empty' : ''}`} ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
+          <canvas key={canvasKey} ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
           {pickMode && <div className="badge" style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)' }}>Click the object to track</div>}
-          {!hasContent && (
+          {!hasContent && !gpuError && (
             <div className="preview-empty">
               <IconFilm />
               <div>Import media to start editing</div>
               <div className="small faint">Drag files here or use the Edit tab</div>
             </div>
           )}
-          {!webglOk && (
-            <div className="preview-empty"><div>WebGL2 is required for the preview.</div></div>
-          )}
+          {gpuError && <GpuError onRetry={() => setCanvasKey((k) => k + 1)} />}
         </div>
         <div className="preview-badge">
           <span className="badge">{project.settings.width}×{project.settings.height}</span>
@@ -110,13 +116,14 @@ export function Preview() {
         </div>
       </div>
       <div className="preview-controls">
-        <button className="icon-btn" onClick={() => setTime(0)} title="Start (Home)"><IconPrev /></button>
-        <button className="icon-btn" onClick={() => step(-1)} title="Previous frame (←)"><IconPrev style={{ opacity: 0.6 }} /></button>
-        <button className="play-btn" onClick={togglePlay} title="Play / Pause (Space)">
+        <button className="icon-btn" onClick={() => setTime(0)} title="Start (Home)" aria-label="Go to start"><IconPrev /></button>
+        <button className="icon-btn" onClick={() => step(-1)} title="Previous frame (←)" aria-label="Previous frame"><IconPrev style={{ opacity: 0.6 }} /></button>
+        <button className="play-btn" onClick={togglePlay} title="Play / Pause (Space)"
+          aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
           {playing ? <IconPause /> : <IconPlay />}
         </button>
-        <button className="icon-btn" onClick={() => step(1)} title="Next frame (→)"><IconNext style={{ opacity: 0.6 }} /></button>
-        <button className="icon-btn" onClick={() => { setPlaying(false); setTime(duration); }} title="End (End)"><IconNext /></button>
+        <button className="icon-btn" onClick={() => step(1)} title="Next frame (→)" aria-label="Next frame"><IconNext style={{ opacity: 0.6 }} /></button>
+        <button className="icon-btn" onClick={() => { setPlaying(false); setTime(duration); }} title="End (End)" aria-label="Go to end"><IconNext /></button>
         <div className="time-display"><b>{formatTime(time, true, fps)}</b> / {formatTime(duration, true, fps)}</div>
       </div>
     </div>

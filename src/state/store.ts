@@ -13,6 +13,7 @@ import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils'
 const MAX_HISTORY = 80;
 
 export interface UIState {
+  mode: 'video' | 'photo';
   tab: TabId;
   theme: Theme;
   dockWidth: number;      // px, desktop left panel
@@ -23,10 +24,27 @@ export interface UIState {
   showShortcuts: boolean;
   showModelManager: boolean;
   showProjects: boolean;
-  contextMenu: { x: number; y: number; clipId: string } | null;
+  // viaTouch marks a menu opened by long-press, so the ghost click that the
+  // finger's release synthesises can be swallowed instead of firing an item.
+  contextMenu: { x: number; y: number; clipId: string; viaTouch?: boolean } | null;
   snapEnabled: boolean;
   autosaveAt: number | null;
+  /** Set when the last autosave attempt threw, so the top bar stops claiming "Saved". */
+  autosaveFailed: boolean;
   pickMode: { clipId: string } | null;
+  /** Set when the GPU refuses/fails a context or shader, so the UI can explain
+   *  the real reason instead of a generic "WebGL unavailable". */
+  gpuError: { message: string; detail: string; gpu: string } | null;
+}
+
+/** A destructive action awaiting the user's confirmation. */
+export interface ConfirmRequest {
+  title: string;
+  /** Names the item and spells out what is lost. */
+  body: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
 }
 
 interface Store {
@@ -39,6 +57,7 @@ interface Store {
   scrollX: number;       // timeline scroll px
   exportSettings: ExportSettings;
   ui: UIState;
+  confirm: ConfirmRequest | null;
   toasts: Toast[];
   busy: { label: string; progress: number } | null;
   past: Project[];
@@ -93,12 +112,16 @@ interface Store {
 
   // ---- ui ----
   setUI: (patch: Partial<UIState>) => void;
+  setMode: (m: 'video' | 'photo') => void;
   setTab: (t: TabId) => void;
   toggleTheme: () => void;
   toast: (text: string, kind?: Toast['kind'], progress?: number) => number;
   updateToast: (id: number, patch: Partial<Toast>) => void;
   dismissToast: (id: number) => void;
   setBusy: (b: { label: string; progress: number } | null) => void;
+  /** Open the shared confirmation dialog. */
+  askConfirm: (req: ConfirmRequest) => void;
+  closeConfirm: () => void;
   setExportSettings: (patch: Partial<ExportSettings>) => void;
 }
 
@@ -122,6 +145,7 @@ export const useStore = create<Store>((set, get) => ({
   scrollX: 0,
   exportSettings: defaultExport(),
   ui: {
+    mode: (localStorage.getItem('lemonit-mode') as 'video' | 'photo') || 'video',
     tab: 'edit',
     theme: (localStorage.getItem('lemonit-theme') as Theme) || 'dark',
     dockWidth: 300,
@@ -135,8 +159,11 @@ export const useStore = create<Store>((set, get) => ({
     contextMenu: null,
     snapEnabled: true,
     autosaveAt: null,
+    autosaveFailed: false,
     pickMode: null,
+    gpuError: null,
   },
+  confirm: null,
   toasts: [],
   busy: null,
   past: [],
@@ -497,6 +524,10 @@ export const useStore = create<Store>((set, get) => ({
   setScrollX: (x) => set({ scrollX: Math.max(0, x) }),
 
   setUI: (patch) => set({ ui: { ...get().ui, ...patch } }),
+  setMode: (m) => {
+    localStorage.setItem('lemonit-mode', m);
+    set({ ui: { ...get().ui, mode: m, sheet: null } });
+  },
   setTab: (t) => {
     const { ui } = get();
     if (window.innerWidth < 860) {
@@ -519,6 +550,8 @@ export const useStore = create<Store>((set, get) => ({
   },
   updateToast: (id, patch) => set({ toasts: get().toasts.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  askConfirm: (req) => set({ confirm: req }),
+  closeConfirm: () => set({ confirm: null }),
   setBusy: (b) => set({ busy: b }),
   setExportSettings: (patch) => set({ exportSettings: { ...get().exportSettings, ...patch } }),
 }));

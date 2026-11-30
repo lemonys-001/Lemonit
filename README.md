@@ -1,7 +1,36 @@
 # 🍋 Lemonit
 
-**A free, local-first video editor that runs entirely in your browser.**
+**A free, local-first video & photo editor with on-device AI that runs entirely in your browser.**
 No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
+
+> **v1.2** fixes the **mobile preview** (a reserved GLSL word broke the shader on phone GPUs), recovers from GPU resets, and adds a **Linux install script** plus **.deb / .rpm / AppImage / tar.gz**, **Windows installers** and **macOS .dmg** builds.
+>
+> **v1.1** adds a full **photo editor** (adjust, crop, looks, AI cutout & auto-enhance, PNG/JPEG/WebP export), **auto color** for video, smoother **object tracking**, a refined **mobile/touch** experience, and an **Android APK** that works offline and checks for updates in-app.
+
+### 🐧 Install on Linux
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lemonys-001/Lemonit/main/install.sh | bash
+```
+
+Detects your CPU, picks `.deb` / `.rpm` / AppImage / tarball, verifies the SHA-256,
+and adds a menu entry plus a `lemonit` command. No root needed for the portable
+formats. `./install.sh --uninstall` removes it. See [Desktop apps](docs/desktop.md).
+
+> Replace `main` with a release tag (e.g. `v1.2.0`) to pin the installer to a
+> specific version.
+
+
+### 🌐 Live app & docs
+
+- **Editor:** https://lemonys-001.github.io/Lemonit/
+- **Documentation:** https://lemonys-001.github.io/Lemonit/docs/
+- **Desktop + Android downloads:** https://github.com/lemonys-001/Lemonit/releases
+- **Android APK:** `Lemonit-<version>.apk` on the [latest release](https://github.com/lemonys-001/Lemonit/releases/latest) — see [Android app](docs/android.md)
+
+The hosted editor serves its `.wasm` engines (FFmpeg, ONNX Runtime, RNNoise)
+statically and works offline after the first load. The documentation site is
+built from [`docs/`](docs/) and deployed alongside the app on GitHub Pages.
 
 ---
 
@@ -20,6 +49,15 @@ No backend. No accounts. No uploads. No watermark. Install it as an app on deskt
 - **Audio** — volume, fades, 3-band EQ, waveform display, voiceover recording, music/SFX import.
 - **Autosave** to IndexedDB, project library, **.lemonit** project export/import (ZIP with media), **SRT** caption export.
 
+### Photo editor (v1.1)
+- **Video / Photo mode switch** in the top bar; a dedicated, non-destructive photo workspace with its own undo history and per-photo autosave.
+- **Adjust** — exposure, contrast, gamma, saturation, temperature, tint, sharpen, blur, vignette and per-channel **RGB curves**.
+- **Crop** — aspect presets (1:1, 4:5, 5:4, 3:2, 2:3, 16:9, 9:16), 90° rotate, flip H/V, **straighten** (auto-cover), manual edge trim.
+- **Looks** — one-tap presets + histogram **Auto** enhance.
+- **AI** — background removal → transparent PNG cutout, and model-free auto-enhance.
+- **Export** — PNG / JPEG / WebP, quality control, 0.25×–4× **scale/upscale**, JPEG flatten background.
+- Reuses the **same WebGL renderer** as video, so preview and export are pixel-identical. Hold-to-compare original.
+
 ### Export
 - **MP4** (H.264/AAC), **WebM** (VP8/Opus, alpha supported), **GIF** (two-pass palette), **MP3**.
 - 480p → **4K**, adjustable fps (12–60) and bitrate, quality presets, social aspect presets, whole-timeline or selection range.
@@ -36,7 +74,10 @@ No backend. No accounts. No uploads. No watermark. Install it as an app on deskt
 | Scene detection (auto-split) | histogram analysis, model-free |
 | Silence removal (ripple) | RMS analysis, model-free |
 | Auto reframe to 9:16 | motion-centroid tracking, model-free |
-| Object tracking for text/stickers | patch correlation, model-free |
+| Object tracking for text/stickers/overlays | patch correlation + smoothing, model-free |
+| Auto color (exposure/contrast/cast) | histogram analysis, model-free |
+| Photo background removal → transparent PNG | MODNet |
+| Photo auto-enhance | histogram analysis, model-free |
 | Upscale 2× + sharpen | FFmpeg lanczos + unsharp |
 | Stabilization | FFmpeg deshake |
 
@@ -68,7 +109,17 @@ Deploy `dist/` to any static host (GitHub Pages, Netlify, Cloudflare Pages, IPFS
 npm run test:wasm     # boots the real FFmpeg wasm core in Node, probes filters/encoders
 npm run test:graphs   # ↑ plus 22 end-to-end export-graph encodes (transitions, overlays, GIF, MP3…)
 npm run test:store    # 20 state-machine tests: undo/redo, split, ripple, keyframes, tracks
+npm run test:serve    # 16 tests: desktop lemonit:// protocol handler (MIME, traversal guard, SPA)
+npm run test:photo    # 55 tests: photo geometry, histogram/auto-color, tracking, photo store
+npm run test:update   # 26 tests: native version compare + GitHub update check (mocked)
+npm run test:native   # 31 tests: Android file saving (chunking, base64, fallback)
+npm run test:gpu      # 43 tests: GLSL ES portability lint, context fallback ladder, sampler wiring
+npm run test:a11y     # 170 tests: WCAG AA contrast, focus ring, 24/44px targets, dialogs, keyboard guards, undefined tokens, deploy config
+npm run test:installers  # 129 tests: .deb/.tar.gz via dpkg-deb + RPM spec + NSIS script
+npm run test:installsh   # 26 tests: install.sh end-to-end against a fixture server
 ```
+
+538 assertions in total.
 
 ### Regenerate PWA icons
 
@@ -87,11 +138,11 @@ microphone all work — with **no network port and no backend**.
 
 ### Supported targets
 
-| OS | x86_64 | x86 (32-bit) | ARM64 | ARM32 |
-|----|:------:|:------------:|:-----:|:-----:|
-| Windows | ✅ | ✅ | ✅ | — |
-| Linux | ✅ | — | ✅ | ✅ |
-| macOS | ✅ | — | ✅ | — |
+| OS | x86_64 | x86 (32-bit) | ARM64 | ARM32 | Formats |
+|----|:------:|:------------:|:-----:|:-----:|---------|
+| Windows | ✅ | ✅ | ✅ | — | `-setup.exe` installer, portable `.zip` |
+| Linux | ✅ | — | ✅ | ✅ | `.deb`, `.rpm`, `.AppImage`, `.tar.gz`, `.zip` |
+| macOS | ✅ | — | ✅ | — | `.dmg`, `.zip` |
 
 Eight targets total. The empty cells don't exist: Chromium/Electron never
 produced Windows-on-ARM32, 32-bit-x86 Linux, or 32-bit/ARM32 macOS builds.
@@ -104,7 +155,12 @@ npm run build                 # web build -> dist/
 npm run icons:desktop         # icon.png / icon.ico / icon.icns
 npm run desktop:stage         # packages all 8 targets into desktop-out/
 npm run desktop:collect       # zips + raw .wasm + SHA256SUMS -> release-assets/
+npm run desktop:installers    # .deb / .rpm / AppImage / tar.gz / Windows setup.exe
 ```
+
+`desktop:installers` skips formats whose host tool is missing (`rpmbuild`,
+`makensis`, `appimagetool`), so it runs anywhere. macOS `.dmg` images are built on
+a macOS runner with `hdiutil`.
 
 `@electron/packager` cross-packages every target from one machine (it downloads
 prebuilt Chromium+Node runtimes; no native compilation, no wine). To build a
@@ -125,6 +181,42 @@ git push origin v1.0.0
 …or run it manually from the Actions tab (`workflow_dispatch`). macOS builds
 are unsigned — right-click → Open the first launch (or
 `xattr -dr com.apple.quarantine Lemonit.app`).
+
+---
+
+## Android app (offline APK)
+
+Lemonit also ships as a native **Android APK** — the same editor wrapped in a
+Capacitor WebView, with the app **and all three `.wasm` engines bundled inside
+the package**. It needs no server and no connection to edit, render or export.
+
+- **Install:** download `Lemonit-<version>.apk` from the
+  [latest release](https://github.com/lemonys-001/Lemonit/releases/latest), open
+  it on your phone, allow "install unknown apps" once, tap Install.
+  Requires **Android 6.0+ (API 23)**.
+- **Offline:** UI, FFmpeg encode/decode, ONNX Runtime, RNNoise, projects and the
+  documentation are all in the APK. Only the optional AI **model weights**
+  download once, then cache on-device. The web service worker is intentionally
+  disabled in the APK so updates can't be masked by stale caches.
+- **Updates in-app:** the app checks GitHub Releases on launch and shows an
+  *Update available* banner, plus a permanent **`vX.Y.Z · Updates`** chip for
+  manual checks. Download installs over the existing app and keeps your projects.
+- **Exports** are written to **Documents/Lemonit** on the device (media-scanned,
+  so they appear in the gallery), with an app-folder fallback on older Android —
+  the WebView has no browser download handler, so the app saves files natively.
+- **Permissions:** `INTERNET` (models + update check), microphone for voiceover,
+  and legacy storage only on Android 10 and older. No camera, no location.
+
+```bash
+npm run android:apk      # build web app → cap sync → gradlew assembleRelease
+npm run android:sync     # rebuild web assets into android/
+npm run icons:android    # regenerate launcher icons
+npx cap open android     # open in Android Studio
+```
+
+Needs Node 22, **JDK 21** and Android SDK 35. In CI,
+`.github/workflows/android.yml` builds the APK on a `v*` tag (or manual dispatch)
+and attaches it to the matching release. Full guide: [`docs/android.md`](docs/android.md).
 
 ---
 

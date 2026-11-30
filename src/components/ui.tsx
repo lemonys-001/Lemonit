@@ -1,5 +1,5 @@
 /** Reusable form & layout primitives. */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { IconClose } from './Icons';
 import { useStore } from '../state/store';
 
@@ -45,17 +45,65 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
-    <button className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)} aria-label={label} title={label} />
+    <button
+      type="button" className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)}
+      role="switch" aria-checked={on} aria-label={label} title={label}
+    />
   );
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Dialog behaviour shared by Modal and Sheet: move focus inside on mount,
+ * keep Tab/Shift+Tab cycling within the dialog, close on Escape, and return
+ * focus to whatever opened it on unmount.
+ */
+function useDialog(ref: React.RefObject<HTMLElement>, onClose: () => void) {
+  useEffect(() => {
+    const root = ref.current;
+    const opener = document.activeElement as HTMLElement | null;
+    const pick = () => {
+      if (!root) return [] as HTMLElement[];
+      return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE))
+        .filter((el) => el.offsetParent !== null || el === document.activeElement);
+    };
+    const first = root?.querySelector<HTMLElement>('[data-autofocus]') ?? pick()[0];
+    (first ?? root)?.focus();
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const items = pick();
+      if (!items.length) { e.preventDefault(); return; }
+      const edge = e.shiftKey ? items[0] : items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === edge || !root?.contains(active))) {
+        e.preventDefault(); items[items.length - 1].focus();
+      } else if (!e.shiftKey && (active === edge || !root?.contains(active))) {
+        e.preventDefault(); items[0].focus();
+      }
+    };
+    // Capture phase so the trap runs before the global shortcut handler.
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [ref, onClose]);
 }
 
 export function Segmented<T extends string>({ value, options, onChange }: {
   value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
 }) {
   return (
-    <div className="seg">
+    <div className="seg" role="group">
       {options.map((o) => (
-        <button key={o.value} className={value === o.value ? 'active' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
+        <button
+          key={o.value} type="button" className={value === o.value ? 'active' : ''}
+          aria-pressed={value === o.value} onClick={() => onChange(o.value)}
+        >{o.label}</button>
       ))}
     </div>
   );
@@ -83,17 +131,15 @@ export function Section({ title, children, defaultOpen = true, extra }: {
 export function Modal({ title, onClose, children, footer, wide }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialog(ref, onClose);
   return (
-    <div className="overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal>
+    <div className="modal-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`modal ${wide ? 'wide' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="modal-head">
-          <h3>{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><IconClose /></button>
+          <h3 id={titleId}>{title}</h3>
+          <button className="icon-btn" onClick={onClose} aria-label="Close dialog"><IconClose /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -104,18 +150,15 @@ export function Modal({ title, onClose, children, footer, wide }: {
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const titleId = useId();
+  useDialog(ref, onClose);
   return (
-    <div className="overlay" style={{ alignItems: 'flex-end', padding: 0 }} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="sheet" ref={ref}>
+    <div className="modal-overlay" style={{ alignItems: 'flex-end', padding: 0 }} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet" ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="sheet-handle" />
         <div className="sheet-head">
-          <h3>{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><IconClose /></button>
+          <h3 id={titleId}>{title}</h3>
+          <button className="icon-btn" onClick={onClose} aria-label="Close panel"><IconClose /></button>
         </div>
         <div className="sheet-body">{children}</div>
       </div>
@@ -128,5 +171,10 @@ export function EmptyHint({ icon, children }: { icon?: ReactNode; children: Reac
 }
 
 export function ProgressBar({ value }: { value: number }) {
-  return <div className="storage-bar"><div style={{ width: `${Math.round(value * 100)}%` }} /></div>;
+  const pct = Math.round(value * 100);
+  return (
+    <div className="storage-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div style={{ width: `${pct}%` }} />
+    </div>
+  );
 }

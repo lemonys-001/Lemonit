@@ -8,6 +8,7 @@
 import type { Clip, Project, Track } from '../types';
 import { useStore } from '../state/store';
 import { Renderer, type DrawItem } from './renderer';
+import { gpuProbe } from './gpu';
 import { textRenderer } from './textRender';
 import { getMediaURL, previewAssetId } from './media';
 import { getLut } from '../db-lut';
@@ -48,9 +49,29 @@ export class Player {
     this.canvas = canvas;
     try {
       this.renderer = new Renderer(canvas);
+      // A lost context (tab backgrounded, memory pressure) must not leave the
+      // preview permanently black: mark it dirty when the GPU comes back.
+      this.renderer.onContextChange = (ok) => {
+        this.dirty = true;
+        const { setUI } = useStore.getState();
+        if (ok) setUI({ gpuError: null });
+        else setUI({ gpuError: {
+          message: 'The graphics context was lost.',
+          detail: this.renderer?.error?.message ?? 'The GPU reset. It usually recovers on its own; press Retry if the preview stays blank.',
+          gpu: this.renderer?.info ?? '',
+        } });
+      };
+      useStore.getState().setUI({ gpuError: null });
     } catch (e) {
-      console.error(e);
-      useStore.getState().toast('WebGL2 unavailable — preview disabled', 'error');
+      const err = e as Error & { detail?: string };
+      console.error('[lemonit] renderer init failed', err);
+      this.renderer = null;
+      useStore.getState().setUI({ gpuError: {
+        message: err.message || 'The preview could not start.',
+        detail: err.detail ?? '',
+        gpu: gpuProbe(),
+      } });
+      useStore.getState().toast('Preview unavailable — see the details in the preview area', 'error');
     }
     const { project } = useStore.getState();
     this.renderer?.setSize(project.settings.width, project.settings.height);

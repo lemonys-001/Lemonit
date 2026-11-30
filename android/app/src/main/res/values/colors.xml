@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lemonit brand palette (overrides the Capacitor library defaults). -->
+    <color name="colorPrimary">#f5c400</color>
+    <color name="colorPrimaryDark">#0b0d10</color>
+    <color name="colorAccent">#ffe23d</color>
+</resources>

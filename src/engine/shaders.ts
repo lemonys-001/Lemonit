@@ -154,9 +154,11 @@ void main() {
     vec2 p = vUV;
     float d;
     if (uMaskShape == 0) {
-      vec2 half = uMaskRect.zw * 0.5;
-      vec2 center = uMaskRect.xy + half;
-      vec2 q = abs(p - center) - half;
+      // NB: "half" is a reserved word in GLSL ES 3.00 - strict mobile GPU
+      // compilers reject it, so this must stay named halfSize.
+      vec2 halfSize = uMaskRect.zw * 0.5;
+      vec2 center = uMaskRect.xy + halfSize;
+      vec2 q = abs(p - center) - halfSize;
       d = max(q.x, q.y); // negative inside
     } else {
       vec2 center = uMaskRect.xy + uMaskRect.zw * 0.5;

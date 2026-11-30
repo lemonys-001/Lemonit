@@ -16,8 +16,32 @@ import {
   IconPlus, IconVolume, IconMute, IconEye, IconEyeOff, IconLock, IconUnlock, IconFilm,
 } from './Icons';
 
-const HEAD_W = 92;
 const PAD = 200;
+
+/**
+ * Track-head width comes from CSS (--track-head-w) because it widens on coarse
+ * pointers to fit 44px buttons. Hard-coding 92 here mis-aligned the playhead,
+ * ruler ticks and drop indicator by 28px on phones.
+ */
+function readHeadWidth(): number {
+  if (typeof window === 'undefined') return 92;
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--track-head-w').trim();
+  const n = parseFloat(v);
+  return Number.isFinite(n) && n > 0 ? n : 92;
+}
+
+function useHeadWidth(): number {
+  const [w, setW] = useState(readHeadWidth);
+  useEffect(() => {
+    const update = () => setW(readHeadWidth());
+    update();
+    window.addEventListener('resize', update);
+    const mq = window.matchMedia('(pointer: coarse)');
+    mq.addEventListener('change', update);
+    return () => { window.removeEventListener('resize', update); mq.removeEventListener('change', update); };
+  }, []);
+  return w;
+}
 
 export function Timeline() {
   const project = useStore((s) => s.project);
@@ -29,6 +53,7 @@ export function Timeline() {
   const snapEnabled = useStore((s) => s.ui.snapEnabled);
   const setUI = useStore((s) => s.setUI);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const HEAD_W = useHeadWidth();
   const [snapLine, setSnapLine] = useState<number | null>(null);
   const [dropX, setDropX] = useState<number | null>(null);
   const duration = projectDuration(project.tracks);
@@ -72,7 +97,7 @@ export function Timeline() {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoom, setZoom]);
+  }, [zoom, setZoom, HEAD_W]);
 
   // ---- pinch zoom ----
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
@@ -166,18 +191,21 @@ export function Timeline() {
   return (
     <div className="timeline">
       <div className="timeline-toolbar">
-        <button className="icon-btn" onClick={splitAtPlayhead} title="Split at playhead (S)"><IconSplit /></button>
-        <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection)} title="Delete (Del)"><IconTrash /></button>
-        <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection, true)} title="Ripple delete (Shift+Del)"><IconRipple /></button>
-        <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().duplicateClips(selection)} title="Duplicate (Ctrl+D)"><IconCopy /></button>
+        <button className="icon-btn" onClick={splitAtPlayhead} title="Split at playhead (S)" aria-label="Split at playhead"><IconSplit /></button>
+        <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection)} title="Delete (Del)" aria-label="Delete selected clips"><IconTrash /></button>
+        {/* Hidden below 860px: both live in the clip context menu and on
+            Shift+Del / Ctrl+D, so the toolbar can stay one row. */}
+        <button className="icon-btn tl-ripple" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection, true)} title="Ripple delete (Shift+Del)" aria-label="Ripple delete selected clips"><IconRipple /></button>
+        <button className="icon-btn tl-dup" disabled={!selection.length} onClick={() => useStore.getState().duplicateClips(selection)} title="Duplicate (Ctrl+D)" aria-label="Duplicate selected clips"><IconCopy /></button>
         <div className="divider-v" />
-        <button className={`icon-btn ${snapEnabled ? 'active' : ''}`} onClick={() => setUI({ snapEnabled: !snapEnabled })} title="Snapping"><IconMagnet /></button>
+        <button className={`icon-btn ${snapEnabled ? 'active' : ''}`} onClick={() => setUI({ snapEnabled: !snapEnabled })}
+          title="Snapping" aria-label="Snapping" aria-pressed={snapEnabled}><IconMagnet /></button>
         <div className="spacer" />
-        <span className="small faint mono">{selClips.length ? `${selClips.length} selected` : formatTime(duration)}</span>
+        <span className="small faint mono tl-meta">{selClips.length ? `${selClips.length} selected` : formatTime(duration)}</span>
         <div className="divider-v" />
-        <button className="icon-btn" onClick={() => setZoom(zoom / 1.3)} title="Zoom out (-)"><IconZoomOut /></button>
-        <button className="icon-btn" onClick={fitZoom} title="Fit timeline"><span className="small" style={{ fontWeight: 700 }}>Fit</span></button>
-        <button className="icon-btn" onClick={() => setZoom(zoom * 1.3)} title="Zoom in (+)"><IconZoomIn /></button>
+        <button className="icon-btn" onClick={() => setZoom(zoom / 1.3)} title="Zoom out (-)" aria-label="Zoom out"><IconZoomOut /></button>
+        <button className="icon-btn" onClick={fitZoom} title="Fit timeline" aria-label="Fit timeline to width"><span className="small" style={{ fontWeight: 'var(--fw-strong)' }}>Fit</span></button>
+        <button className="icon-btn" onClick={() => setZoom(zoom * 1.3)} title="Zoom in (+)" aria-label="Zoom in"><IconZoomIn /></button>
         <AddTrackButton />
       </div>
 
@@ -206,9 +234,6 @@ export function Timeline() {
             {project.tracks.map((track) => (
               <TrackRow key={track.id} track={track} zoom={zoom} snap={snap} setSnapLine={setSnapLine} />
             ))}
-            {project.tracks.every((t) => t.clips.length === 0) && (
-              <div className="timeline-empty" style={{ left: HEAD_W }}>Drop media here, or import from the Edit tab</div>
-            )}
           </div>
 
           {/* playhead */}
@@ -223,12 +248,20 @@ export function Timeline() {
           {snapLine !== null && <div className="snap-line" style={{ left: HEAD_W + snapLine * zoom }} />}
           {dropX !== null && <div className="drop-indicator" style={{ left: HEAD_W + dropX }} />}
         </div>
+
+        {/* Outside .timeline-inner: that element is >=800px wide, so a hint
+            inside it centred at x~492 on a 390px phone and only "Drop" was
+            visible. Here it centres in the scroll viewport instead. */}
+        {project.tracks.every((t) => t.clips.length === 0) && (
+          <div className="timeline-empty">Drop media here, or import from the Edit tab</div>
+        )}
       </div>
     </div>
   );
 }
 
 function RulerTicks({ zoom, width, duration }: { zoom: number; width: number; duration: number }) {
+  const headW = useHeadWidth();
   const ticks = useMemo(() => {
     // choose a "nice" step so labels are ~70px apart
     const target = 70 / zoom;
@@ -243,7 +276,7 @@ function RulerTicks({ zoom, width, duration }: { zoom: number; width: number; du
   return (
     <>
       {ticks.map((tick) => (
-        <div key={tick.t} className={`ruler-tick ${tick.major ? 'major' : ''}`} style={{ left: HEAD_W + tick.t * zoom }}>
+        <div key={tick.t} className={`ruler-tick ${tick.major ? 'major' : ''}`} style={{ left: headW + tick.t * zoom }}>
           {tick.major ? formatTime(tick.t) : ''}
         </div>
       ))}
@@ -255,8 +288,8 @@ function AddTrackButton() {
   const [open, setOpen] = useState(false);
   const addTrack = useStore((s) => s.addTrack);
   return (
-    <div style={{ position: 'relative' }}>
-      <button className="icon-btn" onClick={() => setOpen(!open)} title="Add track"><IconPlus /></button>
+    <div className="tl-add" style={{ position: 'relative' }}>
+      <button className="icon-btn" onClick={() => setOpen(!open)} title="Add track" aria-label="Add track" aria-expanded={open}><IconPlus /></button>
       {open && (
         <div className="ctx-menu" style={{ position: 'absolute', right: 0, top: 38 }}>
           {(['video', 'overlay', 'text', 'audio'] as const).map((k) => (
@@ -268,6 +301,20 @@ function AddTrackButton() {
       )}
     </div>
   );
+}
+
+/** Removing a track takes its clips with it — confirm and name the count. */
+function askRemoveTrack(track: Track) {
+  const n = track.clips.length;
+  const remove = () => useStore.getState().removeTrack(track.id);
+  if (n === 0) { remove(); return; }
+  useStore.getState().askConfirm({
+    title: 'Remove track?',
+    body: `"${track.name}" and its ${n} clip${n === 1 ? '' : 's'} will be removed from the timeline. You can undo this with Ctrl+Z.`,
+    confirmLabel: 'Remove track',
+    danger: true,
+    onConfirm: remove,
+  });
 }
 
 function TrackRow({ track, zoom, snap, setSnapLine }: {
@@ -285,19 +332,22 @@ function TrackRow({ track, zoom, snap, setSnapLine }: {
         <span className="tname" title={track.name}>{track.name}</span>
         <div className="tbtns">
           {track.kind !== 'text' && (
-            <button className={`icon-btn ${track.muted ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'muted')} title="Mute">
+            <button className={`icon-btn ${track.muted ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'muted')}
+              title="Mute" aria-label={`${track.muted ? 'Unmute' : 'Mute'} ${track.name}`} aria-pressed={track.muted}>
               {track.muted ? <IconMute /> : <IconVolume />}
             </button>
           )}
           {track.kind !== 'audio' && (
-            <button className={`icon-btn ${track.hidden ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'hidden')} title="Hide">
+            <button className={`icon-btn ${track.hidden ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'hidden')}
+              title="Hide" aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.name}`} aria-pressed={track.hidden}>
               {track.hidden ? <IconEyeOff /> : <IconEye />}
             </button>
           )}
-          <button className={`icon-btn ${track.locked ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'locked')} title="Lock">
+          <button className={`icon-btn ${track.locked ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'locked')}
+            title="Lock" aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.name}`} aria-pressed={track.locked}>
             {track.locked ? <IconLock /> : <IconUnlock />}
           </button>
-          <button className="icon-btn" onClick={() => removeTrack(track.id)} title="Remove track"><IconTrash /></button>
+          <button className="icon-btn" onClick={() => askRemoveTrack(track)} title="Remove track" aria-label={`Remove ${track.name}`}><IconTrash /></button>
         </div>
       </div>
       <div className="track-lane" ref={laneRef}>
@@ -322,6 +372,11 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const selected = selection.includes(clip.id);
   const drag = useRef<{ mode: 'move' | 'left' | 'right'; startX: number; startY: number; origStart: number; origDur: number; origIn: number; moved: boolean } | null>(null);
+  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearLongPress = useCallback(() => {
+    if (longPress.current !== null) { clearTimeout(longPress.current); longPress.current = null; }
+  }, []);
+  useEffect(() => clearLongPress, [clearLongPress]);
   const [wave, setWave] = useState<Float32Array | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -344,13 +399,31 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
     useStore.getState().beginHistory();
     drag.current = { mode, startX: e.clientX, startY: e.clientY, origStart: clip.start, origDur: clip.duration, origIn: clip.in, moved: false };
     setDragging(true);
+
+    // Long-press opens the clip menu on touch. Ripple delete and Duplicate left
+    // the mobile toolbar to keep it one row, and touch has no right-click, so
+    // without this they would be unreachable on a phone.
+    clearLongPress();
+    if (e.pointerType === 'touch' && mode === 'move') {
+      const { clientX: x, clientY: y } = e;
+      longPress.current = setTimeout(() => {
+        longPress.current = null;
+        drag.current = null;
+        setDragging(false);
+        setSnapLine(null);
+        setUI({ contextMenu: { x, y, clipId: clip.id, viaTouch: true } });
+      }, 500);
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
     const dx = (e.clientX - d.startX) / zoom;
-    if (Math.abs(e.clientX - d.startX) > 3 || Math.abs(e.clientY - d.startY) > 3) d.moved = true;
+    if (Math.abs(e.clientX - d.startX) > 3 || Math.abs(e.clientY - d.startY) > 3) {
+      d.moved = true;
+      clearLongPress(); // a drag is not a long-press
+    }
     const s = useStore.getState();
     const mediaDur = asset?.duration ?? Infinity;
 
@@ -400,6 +473,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    clearLongPress();
     if (drag.current && !drag.current.moved && drag.current.mode === 'move') {
       // simple click already selected
     }
@@ -408,6 +482,8 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
     setSnapLine(null);
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
   };
+
+  const onPointerCancel = () => { clearLongPress(); };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -421,10 +497,26 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
     <div
       className={`clip ${track.kind} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       style={{ left, width }}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      aria-label={`${clip.name}, ${formatTime(clip.duration)}, on ${track.name}`}
       onPointerDown={(e) => onPointerDown(e, 'move')}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onContextMenu={onContextMenu}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select([clip.id], e.shiftKey); }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); useStore.getState().removeClips([clip.id], e.shiftKey); }
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          // Nudge the clip by one frame (Shift = 1s) instead of moving the playhead.
+          e.preventDefault();
+          const fps = useStore.getState().project.settings.fps;
+          const step = (e.shiftKey ? 1 : 1 / fps) * (e.key === 'ArrowLeft' ? -1 : 1);
+          useStore.getState().moveClip(clip.id, Math.max(0, clip.start + step), track.id);
+        }
+      }}
       title={clip.name}
     >
       <div className="clip-tag" style={{ background: clip.colorTag }} />

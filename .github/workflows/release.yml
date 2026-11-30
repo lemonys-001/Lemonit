@@ -10,9 +10,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag / release name (e.g. v1.0.0)'
+        description: 'Tag / release name (e.g. v1.2.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.2.0'
+      targets:
+        description: 'Space-separated desktop targets to build (empty = all 8)'
+        required: false
+        default: ''
+      publish:
+        description: 'Attach assets to the GitHub Release'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -24,7 +33,7 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,17 +50,15 @@ jobs:
       - name: Type-check + build web app
         run: npm run build
 
-      - name: Run engine + store + desktop-handler tests
+      - name: Run engine + store + photo + GPU + packaging tests
         run: |
-          npm run test:store
-          npm run test:serve
-          npm run test:graphs
+          node scripts/ci-test.mjs store serve photo graphs update native gpu a11y installers installsh
 
       - name: Generate desktop icons
         run: node scripts/make-desktop-icons.mjs
 
-      - name: Package desktop apps (all targets)
-        run: node scripts/package-desktop.mjs
+      - name: Package desktop apps
+        run: node scripts/package-desktop.mjs ${{ inputs.targets }}
         env:
           # @electron/get downloads prebuilt runtimes from GitHub releases.
           ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
@@ -59,8 +66,27 @@ jobs:
       - name: Collect release assets (.zip + .wasm + checksums)
         run: node scripts/collect-release.mjs
 
+      - name: Install packaging tools (rpm, nsis, AppImage)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm nsis squashfs-tools desktop-file-utils
+          # appimagetool is itself an AppImage; CI has no FUSE, so the packager
+          # runs it with APPIMAGE_EXTRACT_AND_RUN=1. Pinned to a stable release:
+          # the old AppImageKit/13 assets were renamed to obsolete-*.
+          curl -fsSL --retry 3 -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          test -s /tmp/appimagetool || { echo "::error title=appimagetool::download is empty"; exit 1; }
+          sudo install -m 755 /tmp/appimagetool /usr/local/bin/appimagetool
+          APPIMAGE_EXTRACT_AND_RUN=1 appimagetool --version || true
+
+      - name: Build installers (.deb / .rpm / AppImage / tar.gz / Windows setup)
+        run: node scripts/package-installers.mjs
+        env:
+          APPIMAGETOOL: /usr/local/bin/appimagetool
+
       - name: Determine release tag
         id: tag
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "name=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
@@ -69,32 +95,72 @@ jobs:
           fi
 
       - name: Write release notes
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
           cat > RELEASE_BODY.md <<'EOF'
           ## Lemonit ${{ steps.tag.outputs.name }}
 
-          Free, local-first video editor. No backend, no accounts, no watermark —
-          everything (editing, encoding, AI) runs on your device.
+          Free, local-first video & photo editor. No backend, no accounts, no
+          watermark — everything (editing, encoding, AI) runs on your device.
 
-          ### Desktop downloads
+          ### Linux — one-line install
 
-          | OS | x86_64 | x86 (32-bit) | ARM64 | ARM32 |
-          |----|--------|--------------|-------|-------|
-          | **Windows** | `windows-x64` | `windows-x86` | `windows-arm64` | — |
-          | **Linux** | `linux-x64` | — | `linux-arm64` | `linux-arm32` |
-          | **macOS** | `macos-x64` | — | `macos-arm64` | — |
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/lemonys-001/Lemonit/${{ steps.tag.outputs.name }}/install.sh | bash
+          ```
 
-          Unzip and run `Lemonit` (Linux/macOS) or `Lemonit.exe` (Windows).
-          macOS builds are unsigned: right-click → Open the first time, or run
-          `xattr -dr com.apple.quarantine Lemonit.app`.
+          The script detects your CPU, picks the best format (`.deb` on
+          Debian/Ubuntu, `.rpm` on Fedora/openSUSE, otherwise a portable
+          AppImage or tarball in `~/.local`), verifies the SHA-256, and adds a
+          menu entry plus a `lemonit` command. `--uninstall` removes it again.
 
-          > Platform notes: Windows-on-ARM32, 32-bit-x86 Linux, and 32-bit/ARM32
-          > macOS are not produced by Chromium/Electron, so those cells don't
-          > exist. Every target that *can* exist is built above (8 total).
+          | Format | x86_64 | ARM64 | ARM32 | Notes |
+          |--------|:------:|:-----:|:-----:|-------|
+          | `.deb` | ✅ | ✅ | ✅ | Debian/Ubuntu/Mint — `sudo apt install ./Lemonit-*.deb` |
+          | `.rpm` | ✅ | ✅ | ✅ | Fedora/openSUSE/RHEL — `sudo dnf install ./Lemonit-*.rpm` |
+          | `.AppImage` | ✅ | ✅ | ✅ | Any distro, no root — `chmod +x` and run |
+          | `.tar.gz` | ✅ | ✅ | ✅ | Portable folder, keeps permissions |
+          | `.zip` | ✅ | ✅ | ✅ | Same, zipped |
+
+          ### Windows
+
+          - **`Lemonit-<version>-windows-<arch>-setup.exe`** — installer with
+            Start-menu/desktop shortcuts and an uninstaller (x64, x86, arm64).
+          - **`Lemonit-<version>-windows-<arch>.zip`** — portable, unzip and run
+            `Lemonit.exe`.
+
+          Windows SmartScreen may warn because the build is unsigned:
+          **More info → Run anyway**.
+
+          ### macOS
+
+          - **`Lemonit-<version>-macos-<arch>.dmg`** — open it and drag Lemonit to
+            Applications (x64 = Intel, arm64 = Apple Silicon).
+          - **`Lemonit-<version>-macos-<arch>.zip`** — same app, zipped.
+
+          Builds are unsigned: right-click → **Open** the first time, or run
+          `xattr -dr com.apple.quarantine /Applications/Lemonit.app`.
 
           ### Web / self-host
           `Lemonit-<version>-web.zip` is the static PWA — serve it from any HTTPS
           static host. Works in Chrome/Edge 113+, Safari 16.4+, Firefox 130+.
+
+          ### What's new in 1.2
+          - **Fixed the mobile preview**: the compositor shader used `half`, a
+            reserved GLSL ES word, which strict phone GPUs rejected — the app
+            reported "WebGL unavailable" even though WebGL worked. Shaders are
+            now linted for portability in CI.
+          - **Recovers from GPU resets**: a backgrounded tab no longer leaves the
+            preview black, and failures show the real reason plus a Retry button.
+          - **Linux install script** and new **.deb / .rpm / .AppImage / .tar.gz** builds.
+          - **Windows installers** and **macOS .dmg** disk images.
+
+          ### What's new in 1.1
+          - **Photo editor**: adjustments, RGB curves, crop/straighten, looks,
+            histogram Auto, AI background removal + auto-enhance, PNG/JPEG/WebP export.
+          - **Video AI**: Auto Color, smoothed object tracking with overlay followers.
+          - **Mobile**: touch-first photo layout and responsive video UI.
+          - **Android**: offline APK with in-app updates.
 
           ### WebAssembly modules
           Raw `.wasm` engines are attached for reuse:
@@ -106,25 +172,40 @@ jobs:
           EOF
 
       - name: Publish GitHub Release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.tag.outputs.name }}"
-          # Ensure the tag exists (workflow_dispatch runs from a branch).
-          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
-            git tag "$TAG" "$GITHUB_SHA"
+          # Ensure the tag exists on the remote (workflow_dispatch runs from a
+          # branch, and checkout does not fetch tags). Ask the remote, not the
+          # local clone, so an existing tag is never re-pushed.
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            git tag -f "$TAG" "$GITHUB_SHA"
             git push origin "refs/tags/$TAG"
           fi
           # Idempotent: update an existing release, otherwise create it.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "Lemonit $TAG" --notes-file RELEASE_BODY.md
-          else
-            gh release create "$TAG" \
-              --title "Lemonit $TAG" \
-              --notes-file RELEASE_BODY.md \
-              release-assets/*
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Lemonit $TAG" --notes-file RELEASE_BODY.md \
+              || echo "::warning title=Release::create raced with another job; continuing"
           fi
+          gh release edit "$TAG" --title "Lemonit $TAG" --notes-file RELEASE_BODY.md
+          # Upload one asset at a time with retries: a single transient failure
+          # must not lose the other ~30 files.
+          failed=0
+          for f in release-assets/*; do
+            ok=0
+            for attempt in 1 2 3; do
+              if gh release upload "$TAG" "$f" --clobber; then ok=1; break; fi
+              echo "::warning title=Upload retry::$(basename "$f") attempt $attempt"
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error title=Upload failed::$(basename "$f")"
+              failed=1
+            fi
+          done
+          [ "$failed" -eq 0 ] || exit 1
 
       - name: Upload build artifacts (fallback)
         if: always()
@@ -132,4 +213,84 @@ jobs:
         with:
           name: lemonit-release-assets
           path: release-assets/
+          retention-days: 14
+
+  # macOS disk images need hdiutil, so they are built on a macOS runner in
+  # parallel with the Linux job and attached to the same release.
+  macos-dmg:
+    name: macOS .dmg
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Generate desktop icons
+        run: node scripts/make-desktop-icons.mjs
+
+      - name: Package macOS apps (x64 + arm64)
+        run: node scripts/package-desktop.mjs darwin-x64 darwin-arm64
+        env:
+          ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
+
+      - name: Create disk images
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p release-assets
+          for ARCH in x64 arm64; do
+            SRC="desktop-out/Lemonit-darwin-${ARCH}"
+            if [ ! -d "$SRC/Lemonit.app" ]; then
+              echo "::error title=DMG::Missing $SRC/Lemonit.app"
+              exit 1
+            fi
+            STAGE=$(mktemp -d)
+            # -R keeps the framework symlinks inside the .app intact.
+            cp -R "$SRC/Lemonit.app" "$STAGE/"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "Lemonit ${VERSION}" -srcfolder "$STAGE" \
+              -ov -format UDZO "release-assets/Lemonit-${VERSION}-macos-${ARCH}.dmg"
+            rm -rf "$STAGE"
+          done
+          ls -la release-assets
+
+      - name: Determine tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "name=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Attach disk images to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Lemonit $TAG" \
+              --notes "Lemonit $TAG — full release notes are published by the main release job." \
+              || echo "Release already exists; continuing."
+          fi
+          gh release upload "$TAG" release-assets/*.dmg --clobber
+
+      - name: Upload DMG artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemonit-macos-dmg
+          path: release-assets/*.dmg
           retention-days: 14

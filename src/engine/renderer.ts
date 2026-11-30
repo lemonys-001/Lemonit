@@ -8,6 +8,7 @@
 import type { Clip, TransitionType } from '../types';
 import { hexToRgb, evalKeyframes, clamp } from '../lib/utils';
 import { QUAD_VS, CLIP_FS, BLIT_FS, TRANSITION_FS } from './shaders';
+import { createGL, gpuSummary, compatShader, GPUError } from './gpu';
 import type { CubeLUT } from '../db-lut';
 
 export interface DrawItem {
@@ -19,6 +20,7 @@ export interface DrawItem {
   sourceVersion?: number; // bump to re-upload static sources (text canvases)
   opacityOverride?: number;
   transformOverride?: { x?: number; y?: number; scale?: number; rotation?: number };
+  noBlend?: boolean;      // photo mode: write straight RGBA (preserve cutout alpha)
 }
 
 const BLEND_INDEX: Record<string, number> = {
@@ -39,29 +41,50 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLSh
   if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
     const log = gl.getShaderInfoLog(sh);
     gl.deleteShader(sh);
-    throw new Error(`Shader compile failed: ${log}`);
+    throw new Error((log || 'unknown compiler error').trim());
   }
   return sh;
 }
 
-function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
+/**
+ * Compile a shader, retrying once with the mobile-compat rewrite. Mobile GLSL
+ * front ends are stricter than desktop ones, so a shader that links fine on a
+ * workstation can be rejected on a phone; the fallback keeps the editor usable
+ * and the original error is preserved for the diagnostics panel.
+ */
+function compileCompat(gl: WebGL2RenderingContext, type: number, src: string, label: string): WebGLShader {
+  try {
+    return compile(gl, type, src);
+  } catch (e) {
+    const first = (e as Error).message;
+    const alt = compatShader(src);
+    if (alt !== src) {
+      try {
+        return compile(gl, type, alt);
+      } catch { /* report the original failure below */ }
+    }
+    throw new GPUError(`Shader "${label}" was rejected by the GPU driver.`, first);
+  }
+}
+
+function program(gl: WebGL2RenderingContext, vs: string, fs: string, label: string): WebGLProgram {
   const p = gl.createProgram()!;
-  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
-  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.attachShader(p, compileCompat(gl, gl.VERTEX_SHADER, vs, `${label}:vertex`));
+  gl.attachShader(p, compileCompat(gl, gl.FRAGMENT_SHADER, fs, `${label}:fragment`));
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-    throw new Error(`Program link failed: ${gl.getProgramInfoLog(p)}`);
+    throw new GPUError(`Shader "${label}" could not be linked.`, (gl.getProgramInfoLog(p) || '').trim());
   }
   return p;
 }
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
-  private clipProg: WebGLProgram;
-  private blitProg: WebGLProgram;
-  private transProg: WebGLProgram;
-  private vao: WebGLVertexArrayObject;
-  private vbo: WebGLBuffer;
+  private clipProg!: WebGLProgram;
+  private blitProg!: WebGLProgram;
+  private transProg!: WebGLProgram;
+  private vao!: WebGLVertexArrayObject;
+  private vbo!: WebGLBuffer;
   private uniforms = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
   private texCache = new WeakMap<TexImageSource, TexEntry>();
   private curveCache = new Map<string, WebGLTexture>();
@@ -74,20 +97,61 @@ export class Renderer {
   private width = 0;
   private height = 0;
   private disposed = false;
+  private contextLost = false;
+  private lastError: Error | null = null;
+  private onLost!: (e: Event) => void;
+  private onRestored!: () => void;
+  /** Notified when the context is lost (false) or restored (true). */
+  onContextChange: ((ok: boolean) => void) | null = null;
 
-  constructor(public canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      preserveDrawingBuffer: true,
-      premultipliedAlpha: false,
-      powerPreference: 'high-performance',
-    });
-    if (!gl) throw new Error('WebGL2 is not available in this browser');
-    this.gl = gl;
-    this.clipProg = program(gl, QUAD_VS, CLIP_FS);
-    this.blitProg = program(gl, QUAD_VS, BLIT_FS);
-    this.transProg = program(gl, QUAD_VS, TRANSITION_FS);
+  constructor(public canvas: HTMLCanvasElement, opts?: { alpha?: boolean }) {
+    this.gl = createGL(canvas, { alpha: opts?.alpha ?? false });
+    this.initGL();
+
+    // Mobile browsers drop the GPU context when the tab is backgrounded or
+    // memory runs short. preventDefault() asks for it back; on restore every
+    // GPU object has to be rebuilt, otherwise the preview stays black forever.
+    this.onLost = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.onContextChange?.(false);
+    };
+    this.onRestored = () => {
+      try {
+        this.initGL();
+        const w = this.width || this.canvas.width || 1280;
+        const h = this.height || this.canvas.height || 720;
+        this.width = 0; this.height = 0;
+        this.contextLost = false;
+        this.setSize(w, h);
+        this.onContextChange?.(true);
+      } catch (err) {
+        this.contextLost = true;
+        this.lastError = err as Error;
+        this.onContextChange?.(false);
+      }
+    };
+    canvas.addEventListener('webglcontextlost', this.onLost);
+    canvas.addEventListener('webglcontextrestored', this.onRestored);
+    this.setSize(canvas.width || 1280, canvas.height || 720);
+  }
+
+  /** (Re)build every GPU resource. Used at startup and after a context restore. */
+  private initGL() {
+    const gl = this.gl;
+    this.uniforms.clear();
+    this.texCache = new WeakMap();
+    this.curveCache.clear();
+    this.lutCache.clear();
+    this._dummyLut = null;
+    this.scene = undefined as unknown as FBO;
+    this.copy = undefined as unknown as FBO;
+    this.transA = undefined as unknown as FBO;
+    this.transB = undefined as unknown as FBO;
+    this.transOut = undefined as unknown as FBO;
+    this.clipProg = program(gl, QUAD_VS, CLIP_FS, 'clip');
+    this.blitProg = program(gl, QUAD_VS, BLIT_FS, 'blit');
+    this.transProg = program(gl, QUAD_VS, TRANSITION_FS, 'transition');
     this.vao = gl.createVertexArray()!;
     this.vbo = gl.createBuffer()!;
     gl.bindVertexArray(this.vao);
@@ -99,9 +163,16 @@ export class Renderer {
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
-    this.setSize(canvas.width || 1280, canvas.height || 720);
   }
+
+  /** True while the GPU context is lost (rendering is skipped until restored). */
+  get lost() { return this.contextLost; }
+
+  /** Last GPU error, if any — shown by the diagnostics panel. */
+  get error() { return this.lastError; }
+
+  /** Description of the GPU actually in use, for diagnostics. */
+  get info() { return gpuSummary(this.gl); }
 
   private u(prog: WebGLProgram, name: string): WebGLUniformLocation | null {
     let m = this.uniforms.get(prog);
@@ -132,6 +203,7 @@ export class Renderer {
   }
 
   setSize(w: number, h: number) {
+    if (this.disposed || this.contextLost) return;
     w = Math.max(2, Math.round(w));
     h = Math.max(2, Math.round(h));
     if (w === this.width && h === this.height) return;
@@ -221,6 +293,7 @@ export class Renderer {
   }
 
   beginFrame(bgHex: string, alpha = 1) {
+    if (this.disposed || this.contextLost) return;
     const [r, g, b] = hexToRgb(bgHex);
     this.clear(this.scene, r, g, b, alpha);
   }
@@ -299,6 +372,7 @@ export class Renderer {
   }
 
   setLut(id: string, lut: CubeLUT) {
+    if (this.disposed || this.contextLost) return;
     if (this.lutCache.has(id)) return;
     const gl = this.gl;
     const n = lut.size;
@@ -307,7 +381,7 @@ export class Renderer {
     for (let i = 0; i < lut.data.length; i++) bytes[i] = clamp(Math.round(lut.data[i] * 255), 0, 255);
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, n, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaFromRgb(bytes, n));
+    this.upload3D(() => gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, n, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaFromRgb(bytes, n)));
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -318,6 +392,7 @@ export class Renderer {
 
   /** Draw one clip into the current target (scene by default). */
   drawClip(item: DrawItem, target: 'scene' | 'transA' | 'transB' = 'scene') {
+    if (this.disposed || this.contextLost) return;
     const gl = this.gl;
     const { clip, srcW, srcH } = item;
     const fbo = target === 'scene' ? this.scene : target === 'transA' ? this.transA : this.transB;
@@ -352,7 +427,8 @@ export class Renderer {
       this.setQuad(q.cx, q.cy, q.hw, q.hh, q.rot, uv, clip.flipH, clip.flipV);
     }
 
-    if (blendIdx === 4) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
+    if (item.noBlend) { gl.disable(gl.BLEND); }
+    else if (blendIdx === 4) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
     else if (needsDest) { gl.disable(gl.BLEND); }
     else { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
 
@@ -371,13 +447,15 @@ export class Renderer {
 
     const lut = clip.color.lutId ? this.lutCache.get(clip.color.lutId) : undefined;
     gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : null);
+    // uLut MUST be pointed at unit 3. Left at its default of 0 it shares a unit
+    // with uTex, and a sampler3D + sampler2D on one unit makes every draw call
+    // fail with "Two textures of different types use the same sampler location"
+    // — the preview then renders nothing but the clear colour.
+    gl.uniform1i(U('uLut'), 3);
+    // A sampler3D still needs a complete 3D texture bound even when unused.
+    gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : this.dummyLut());
     gl.uniform1i(U('uHasLut'), lut ? 1 : 0);
     gl.uniform1f(U('uLutSize'), lut ? lut.size : 33);
-    if (!lut) {
-      // sampler3D must still be bound to a valid 3D texture; create a tiny one
-      gl.bindTexture(gl.TEXTURE_3D, this.dummyLut());
-    }
 
     const c = clip.color;
     gl.uniform2f(U('uTexel'), 1 / srcW, 1 / srcH);
@@ -408,6 +486,22 @@ export class Renderer {
     gl.disable(gl.BLEND);
   }
 
+  /**
+   * UNPACK_FLIP_Y_WEBGL / UNPACK_PREMULTIPLY_ALPHA_WEBGL are set globally for
+   * the 2D source uploads, but WebGL rejects them for texImage3D
+   * (INVALID_OPERATION) — the 3D texture then stays incomplete. Turn them off
+   * around every 3D upload and restore the 2D settings afterwards.
+   */
+  private upload3D(fn: () => void) {
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    try { fn(); } finally {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+  }
+
   private _dummyLut: WebGLTexture | null = null;
   private dummyLut(): WebGLTexture {
     if (this._dummyLut) return this._dummyLut;
@@ -415,15 +509,19 @@ export class Renderer {
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
     const px = new Uint8Array([255, 255, 255, 255]);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    this.upload3D(() => gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px));
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
     this._dummyLut = tex;
     return tex;
   }
 
   /** Render a transition between two layers, composited onto the scene. */
   drawTransition(a: DrawItem, b: DrawItem, type: TransitionType, progress: number) {
+    if (this.disposed || this.contextLost) return;
     this.clear(this.transA, 0, 0, 0, 0);
     this.clear(this.transB, 0, 0, 0, 0);
     this.drawClip(a, 'transA');
@@ -457,6 +555,7 @@ export class Renderer {
   }
 
   endFrame() {
+    if (this.disposed || this.contextLost) return;
     const gl = this.gl;
     this.bindFBO(null);
     gl.disable(gl.BLEND);
@@ -472,6 +571,9 @@ export class Renderer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.canvas.removeEventListener('webglcontextlost', this.onLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
+    this.onContextChange = null;
     const gl = this.gl;
     for (const f of [this.scene, this.copy, this.transA, this.transB, this.transOut]) this.deleteFBO(f);
     gl.deleteProgram(this.clipProg);

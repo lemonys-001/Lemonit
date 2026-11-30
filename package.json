@@ -1,8 +1,8 @@
 {
   "name": "lemonit",
   "private": true,
-  "version": "1.0.0",
-  "description": "Lemonit — a free, local-first video editor PWA. No backend, no accounts, no watermark.",
+  "version": "1.2.0",
+  "description": "Lemonit \u2014 a free, local-first video & photo editor PWA with on-device AI. No backend, no accounts, no watermark.",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/copy-ffmpeg.mjs",
@@ -13,12 +13,27 @@
     "test:graphs": "node scripts/test-wasm.mjs --graphs",
     "test:store": "node scripts/test-store.mjs",
     "test:serve": "node scripts/test-serve.mjs",
+    "test:photo": "node scripts/test-photo.mjs",
+    "test:update": "node scripts/test-update.mjs",
+    "test:native": "node scripts/test-native-file.mjs",
+    "test:gpu": "node scripts/test-gpu.mjs",
+    "test:a11y": "node scripts/test-a11y.mjs",
+    "test:installers": "node scripts/test-installers.mjs",
+    "test:installsh": "node scripts/test-install-script.mjs",
     "test:wasm": "node scripts/test-wasm.mjs",
+    "build:docs": "node scripts/build-docs.mjs",
     "icons:desktop": "node scripts/make-desktop-icons.mjs",
+    "icons:android": "node scripts/make-android-icons.mjs",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "desktop:stage": "node scripts/make-desktop-icons.mjs && node scripts/package-desktop.mjs",
-    "desktop:collect": "node scripts/collect-release.mjs"
+    "desktop:collect": "node scripts/collect-release.mjs",
+    "desktop:installers": "node scripts/package-installers.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
     "@ffmpeg/core": "0.12.10",
     "@ffmpeg/ffmpeg": "0.12.15",
     "@ffmpeg/util": "0.12.2",
@@ -34,10 +49,12 @@
     "zustand": "^5.0.10"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "@electron/packager": "^20.3.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.7.0",
+    "marked": "^15.0.12",
     "sharp": "^0.34.4",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",

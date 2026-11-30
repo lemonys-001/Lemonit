@@ -1,10 +1,10 @@
 /** Effects tab: transitions, filter looks, LUTs. */
 import { useRef } from 'react';
 import { useStore, useSelectedClips } from '../../state/store';
-import { TRANSITIONS, FILTER_PRESETS } from '../../lib/defaults';
+import { TRANSITIONS, FILTER_PRESETS, defaultColor } from '../../lib/defaults';
 import { importFiles } from '../../engine/media';
-import type { TransitionType } from '../../types';
-import { IconSparkles, IconUpload, IconPalette } from '../Icons';
+import type { TransitionType, ColorSettings } from '../../types';
+import { IconUpload, IconPalette } from '../Icons';
 import { Slider, InspRow, EmptyHint } from '../ui';
 
 export function EffectsPanel() {
@@ -23,7 +23,7 @@ export function EffectsPanel() {
 
   return (
     <div>
-      {!clip && <EmptyHint icon={<IconSparkles />}>Select a clip to apply transitions and looks.</EmptyHint>}
+      {!clip && <EmptyHint icon={<IconPalette />}>Select a clip to apply transitions and looks.</EmptyHint>}
 
       <div className="panel-section">
         <div className="panel-label">Transitions <span className="faint">(to next clip)</span></div>
@@ -51,15 +51,25 @@ export function EffectsPanel() {
       <div className="panel-section">
         <div className="panel-label"><IconPalette style={{ width: 13, height: 13, verticalAlign: -2 }} /> Looks</div>
         <div className="filter-grid">
-          {FILTER_PRESETS.map((f) => (
-            <div key={f.id} className="filter-swatch" onClick={() => {
-              if (!clip) { useStore.getState().toast('Select a clip first', 'info'); return; }
-              updateClipColor(clip.id, { ...f.color, lutId: f.id === 'none' ? null : clip.color.lutId });
-            }}>
-              <div className="fs-img" style={{ background: swatchGradient(f.id) }} />
-              <div className="fs-name">{f.label}</div>
-            </div>
-          ))}
+          {FILTER_PRESETS.map((f) => {
+            const active = !!clip && matchesPreset(clip.color, f.color);
+            return (
+              <button key={f.id} type="button" className={`filter-swatch ${active ? 'active' : ''}`}
+                aria-pressed={active} aria-label={`${f.label} look`}
+                onClick={() => {
+                  if (!clip) { useStore.getState().toast('Select a clip first', 'info'); return; }
+                  updateClipColor(clip.id, { ...f.color, lutId: f.id === 'none' ? null : clip.color.lutId });
+                }}>
+                {/* The preset's own colour values applied to a reference strip,
+                    not a decorative gradient unrelated to the effect. */}
+                <span className="fs-img">
+                  <span className="fs-ref" style={presetFilter(f.color)} />
+                  {!!f.color.vignette && <span className="fs-vignette" style={{ opacity: f.color.vignette }} />}
+                </span>
+                <span className="fs-name">{f.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -89,18 +99,38 @@ export function EffectsPanel() {
   );
 }
 
-function swatchGradient(id: string): string {
-  const map: Record<string, string> = {
-    none: 'linear-gradient(135deg,#8899aa,#556677)',
-    vivid: 'linear-gradient(135deg,#ff6b6b,#4ecdc4)',
-    warm: 'linear-gradient(135deg,#ff9a56,#ff6b9d)',
-    cool: 'linear-gradient(135deg,#56ccf2,#2f80ed)',
-    mono: 'linear-gradient(135deg,#ddd,#555)',
-    cinematic: 'linear-gradient(135deg,#2c3e50,#fd746c)',
-    vintage: 'linear-gradient(135deg,#d4a574,#8b7355)',
-    dreamy: 'linear-gradient(135deg,#ffecd2,#fcb69f)',
-    noir: 'linear-gradient(135deg,#232526,#414345)',
-    sunset: 'linear-gradient(135deg,#ff512f,#f09819)',
-  };
-  return map[id] ?? map.none;
+/**
+ * Reference colours a look has to handle: skin, sky, foliage, neutral, shadow.
+ * The swatch runs the preset's actual ColorSettings over this strip so the
+ * thumbnail reflects what the shader will do, instead of an arbitrary gradient.
+ */
+const REFERENCE = 'linear-gradient(90deg,#e8b48f 0 20%,#6fa8dc 20% 40%,#6aa84f 40% 60%,#9a9a9a 60% 80%,#3b3b3b 80% 100%)';
+
+function presetFilter(c: Partial<ColorSettings>): React.CSSProperties {
+  const sat = 1 + (c.saturation ?? 0);
+  const con = 1 + (c.contrast ?? 0);
+  // exposure is stops; gamma > 1 darkens midtones.
+  const bri = Math.pow(2, c.exposure ?? 0) / (c.gamma ?? 1);
+  const f = [`saturate(${sat.toFixed(2)})`, `contrast(${con.toFixed(2)})`, `brightness(${bri.toFixed(2)})`];
+  if (c.blur) f.push(`blur(${(c.blur / 2).toFixed(2)}px)`);
+  const style: React.CSSProperties = { backgroundImage: REFERENCE, filter: f.join(' ') };
+  // Temperature/tint are a colour shift, approximated with a blend overlay.
+  const t = c.temperature ?? 0, tint = c.tint ?? 0;
+  if (t || tint) {
+    style.backgroundColor = t > 0 ? '#ff8a2b' : t < 0 ? '#2b7bff' : tint > 0 ? '#ff2bd0' : '#2bff6a';
+    style.backgroundBlendMode = 'soft-light';
+    style.opacity = 1;
+  }
+  return style;
+}
+
+/** True when the clip's colour settings are exactly this preset. */
+function matchesPreset(color: ColorSettings, preset: Partial<ColorSettings>): boolean {
+  const keys: (keyof ColorSettings)[] = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'gamma', 'vignette', 'blur'];
+  const base = defaultColor();
+  for (const k of keys) {
+    const want = (preset[k] ?? base[k]) as number;
+    if (Math.abs(((color[k] as number) ?? 0) - want) > 1e-6) return false;
+  }
+  return true;
 }

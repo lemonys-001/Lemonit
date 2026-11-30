@@ -1,7 +1,7 @@
 /** Projects dialog: open / delete autosaved projects, new, import/export. */
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
-import { listProjects, loadProject, deleteProject, type SavedProject } from '../db';
+import { listProjects, loadProject, deleteProject, saveProject, type SavedProject } from '../db';
 import { exportProjectFile, importProjectFile } from '../engine/projectIO';
 import { downloadBlob, formatBytes } from '../lib/utils';
 import { Modal } from './ui';
@@ -25,9 +25,51 @@ export function Projects() {
     }
   };
 
+  const clipCount = (p: SavedProject['project']) => p.tracks.reduce((n, t) => n + t.clips.length, 0);
+  const currentClips = clipCount(project);
+
+  /** Deleting a saved project also drops its media blobs — say so first. */
+  const askDelete = (p: SavedProject) => {
+    const n = clipCount(p.project);
+    useStore.getState().askConfirm({
+      title: 'Delete project?',
+      body: `"${p.project.name}" (${n} clip${n === 1 ? '' : 's'}, ${p.assets.length} media file${p.assets.length === 1 ? '' : 's'}) will be removed from this device, along with any media no other project uses. This cannot be undone — export a .lemonit file first if you want a backup.`,
+      confirmLabel: 'Delete project',
+      danger: true,
+      onConfirm: () => {
+        void (async () => {
+          await deleteProject(p.id);
+          await refresh();
+          // The open project just vanished from the library; start a clean one
+          // so autosave does not immediately write it back.
+          if (p.id === useStore.getState().project.id) useStore.getState().newProject();
+          useStore.getState().toast(`Deleted "${p.project.name}"`, 'success');
+        })();
+      },
+    });
+  };
+
+  /** New project used to wipe the editor with no warning. */
   const newProject = () => {
-    useStore.getState().newProject();
-    setUI({ showProjects: false });
+    const start = () => {
+      useStore.getState().newProject();
+      setUI({ showProjects: false });
+    };
+    if (currentClips === 0) { start(); return; }
+    useStore.getState().askConfirm({
+      title: 'Start a new project?',
+      body: `The editor will be cleared. "${project.name}" stays in your project library (${currentClips} clip${currentClips === 1 ? '' : 's'}) and autosaves before you switch, so you can reopen it from Projects.`,
+      confirmLabel: 'New project',
+      onConfirm: () => {
+        // Flush the current project to IndexedDB before replacing it, so it is
+        // guaranteed to be in the library even if autosave had not fired yet.
+        void (async () => {
+          const { project: cur, assets } = useStore.getState();
+          try { await saveProject(cur, assets); } catch { /* surfaced by autosave */ }
+          start();
+        })();
+      },
+    });
   };
 
   return (
@@ -54,16 +96,16 @@ export function Projects() {
         <div className="empty-hint"><IconFolder /><div>No saved projects yet.</div></div>
       ) : (
         list.map((p) => (
-          <div key={p.id} className="model-row" style={{ cursor: 'pointer' }} onClick={() => void open(p.id)}>
+          <div key={p.id} className="model-row">
             <div className="m-info">
               <div className="m-name">{p.project.name} {p.id === project.id && <span className="badge-pill">current</span>}</div>
               <div className="m-desc">
-                {p.project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips · {p.assets.length} media · saved {new Date(p.savedAt).toLocaleString()}
+                {clipCount(p.project)} clips · {p.assets.length} media · saved {new Date(p.savedAt).toLocaleString()}
               </div>
             </div>
-            <div className="m-actions" onClick={(e) => e.stopPropagation()}>
-              <button className="btn sm" onClick={() => void open(p.id)}>Open</button>
-              <button className="icon-btn" onClick={async () => { await deleteProject(p.id); await refresh(); }} title="Delete"><IconTrash /></button>
+            <div className="m-actions">
+              <button className="btn sm" onClick={() => void open(p.id)} aria-label={`Open ${p.project.name}`}>Open</button>
+              <button className="icon-btn" onClick={() => askDelete(p)} title="Delete" aria-label={`Delete ${p.project.name}`}><IconTrash /></button>
             </div>
           </div>
         ))

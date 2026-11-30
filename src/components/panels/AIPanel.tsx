@@ -5,6 +5,8 @@ import { aiClient, extractAudio16k, floatToWav, SPEAKER_URL, type CaptionChunk }
 import { getVariant, WHISPER_LANGUAGES } from '../../ai/models';
 import { cleanClipAudio } from '../../ai/rnnoise';
 import { detectScenes, detectSilence, autoReframe, trackObject } from '../../ai/vision';
+import { trackToKeyframes } from '../../ai/tracking';
+import { autoColorClip } from '../../ai/autoColor';
 import { stabilizeClip, enhanceClip, removeBackground } from '../../ai/bake';
 import { getMediaBlob } from '../../engine/media';
 import { putMedia } from '../../db';
@@ -15,7 +17,7 @@ import { uid } from '../../lib/utils';
 import type { Asset } from '../../types';
 import {
   IconCaptions, IconPerson, IconWave, IconMusic, IconFilm, IconScissors,
-  IconTarget, IconFrame, IconSparkles, IconChip, IconDownload,
+  IconTarget, IconFrame, IconSparkles, IconChip, IconDownload, IconAutoFix,
 } from '../Icons';
 import { Field, EmptyHint } from '../ui';
 
@@ -184,7 +186,8 @@ export function AIPanel() {
   // ---- object tracking ----
   const runTracking = () => {
     if (!clip || !isVideo) { useStore.getState().toast('Select a video clip to track within', 'info'); return; }
-    const targetClip = selected.find((c) => c.text) ?? null;
+    // Attach to a selected text/sticker or image overlay; otherwise create a pin.
+    const targetClip = selected.find((c) => c.text || (c.assetId && assets[c.assetId]?.kind === 'image')) ?? null;
     useStore.getState().toast('Click the object to track in the preview', 'info');
     useStore.getState().setUI({ pickMode: { clipId: clip.id } });
     const handler = (e: Event) => {
@@ -200,11 +203,10 @@ export function AIPanel() {
           follower = useStore.getState().project.tracks.flatMap((t) => t.clips).find((c) => c.id === id) ?? null;
         }
         if (follower) {
-          const kx = points.map((p) => ({ t: p.t, v: p.x - 0.5, ease: 'linear' as const }));
-          const ky = points.map((p) => ({ t: p.t, v: p.y - 0.5, ease: 'linear' as const }));
+          const { x: kx, y: ky } = trackToKeyframes(points, { smoothing: 2, maxKeys: 60 });
           s.updateClip(follower.id, { start: clip.start, duration: clip.duration, keyframes: { ...follower.keyframes, x: kx, y: ky } });
         }
-        progress(1);
+        progress(1, `${points.length} points tracked`);
       });
     };
     window.addEventListener('lemonit-pick', handler);
@@ -219,6 +221,10 @@ export function AIPanel() {
     if (!clip || !isVideo) throw new Error('Select a video clip');
     await stabilizeClip(clip, asset!, (p, sub) => progress(p, sub));
   });
+  const runAutoColor = () => run('Auto color', async (progress) => {
+    if (!clip || !isVideo) throw new Error('Select a video clip');
+    await autoColorClip(clip, asset!, (p, sub) => progress(p, sub));
+  });
 
   const tools = [
     { icon: <IconCaptions />, label: 'Auto Captions', desc: 'Whisper speech-to-text', fn: runCaptions, need: 'audio' },
@@ -228,6 +234,7 @@ export function AIPanel() {
     { icon: <IconFilm />, label: 'Scene Detection', desc: 'Split at shot changes', fn: runScenes, need: 'video' },
     { icon: <IconFrame />, label: 'Auto Reframe', desc: 'Keep subject centered (9:16)', fn: runReframe, need: 'video' },
     { icon: <IconTarget />, label: 'Object Tracking', desc: 'Follow a point with text', fn: runTracking, need: 'video' },
+    { icon: <IconAutoFix />, label: 'Auto Color', desc: 'Balance exposure & color', fn: runAutoColor, need: 'video' },
     { icon: <IconSparkles />, label: 'Enhance & Upscale', desc: 'Lanczos 2× + sharpen', fn: runEnhance, need: 'video' },
     { icon: <IconFilm />, label: 'Stabilize', desc: 'Reduce camera shake', fn: runStabilize, need: 'video' },
   ];
