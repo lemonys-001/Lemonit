@@ -66,8 +66,13 @@ export function Preview() {
     if (!stage) return;
     const compute = () => {
       const rect = stage.getBoundingClientRect();
-      const availW = rect.width - 28;
-      const availH = rect.height - 28;
+      // Read the stage's real padding instead of hard-coding 2x14px, so the
+      // canvas fit follows the spacing scale (and the mobile override).
+      const cs = getComputedStyle(stage);
+      const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      const availW = rect.width - padX;
+      const availH = rect.height - padY;
       const ar = project.settings.width / project.settings.height;
       let w = availW, h = availW / ar;
       if (h > availH) { h = availH; w = availH * ar; }
@@ -108,13 +113,14 @@ export function Preview() {
         </div>
       </div>
       <div className="preview-controls">
-        <button className="icon-btn" onClick={() => setTime(0)} title="Start (Home)"><IconPrev /></button>
-        <button className="icon-btn" onClick={() => step(-1)} title="Previous frame (←)"><IconPrev style={{ opacity: 0.6 }} /></button>
-        <button className="play-btn" onClick={togglePlay} title="Play / Pause (Space)">
+        <button className="icon-btn" onClick={() => setTime(0)} title="Start (Home)" aria-label="Go to start"><IconPrev /></button>
+        <button className="icon-btn" onClick={() => step(-1)} title="Previous frame (←)" aria-label="Previous frame"><IconPrev style={{ opacity: 0.6 }} /></button>
+        <button className="play-btn" onClick={togglePlay} title="Play / Pause (Space)"
+          aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
           {playing ? <IconPause /> : <IconPlay />}
         </button>
-        <button className="icon-btn" onClick={() => step(1)} title="Next frame (→)"><IconNext style={{ opacity: 0.6 }} /></button>
-        <button className="icon-btn" onClick={() => { setPlaying(false); setTime(duration); }} title="End (End)"><IconNext /></button>
+        <button className="icon-btn" onClick={() => step(1)} title="Next frame (→)" aria-label="Next frame"><IconNext style={{ opacity: 0.6 }} /></button>
+        <button className="icon-btn" onClick={() => { setPlaying(false); setTime(duration); }} title="End (End)" aria-label="Go to end"><IconNext /></button>
         <div className="time-display"><b>{formatTime(time, true, fps)}</b> / {formatTime(duration, true, fps)}</div>
       </div>
     </div>

@@ -113,10 +113,13 @@ npm run test:serve    # 16 tests: desktop lemonit:// protocol handler (MIME, tra
 npm run test:photo    # 55 tests: photo geometry, histogram/auto-color, tracking, photo store
 npm run test:update   # 26 tests: native version compare + GitHub update check (mocked)
 npm run test:native   # 31 tests: Android file saving (chunking, base64, fallback)
-npm run test:gpu      # 33 tests: GLSL ES portability lint + context fallback ladder
-npm run test:installers  # 125 tests: .deb/.tar.gz via dpkg-deb + RPM spec + NSIS script
+npm run test:gpu      # 43 tests: GLSL ES portability lint, context fallback ladder, sampler wiring
+npm run test:a11y     # 127 tests: WCAG AA contrast, focus ring, 44px touch targets, dialogs, keyboard guards
+npm run test:installers  # 129 tests: .deb/.tar.gz via dpkg-deb + RPM spec + NSIS script
 npm run test:installsh   # 26 tests: install.sh end-to-end against a fixture server
 ```
+
+495 assertions in total.
 
 ### Regenerate PWA icons
 

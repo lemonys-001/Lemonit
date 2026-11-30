@@ -7,12 +7,15 @@
  *    an app work on desktop and report "WebGL unavailable" on a phone.
  * 2. Exercises the context-creation fallback ladder and the shader compat
  *    rewrite with a stubbed canvas.
+ * 3. Lints the renderer's texture-unit wiring: every sampler uniform must be
+ *    given its own unit, and 3D uploads must not inherit the 2D pixel-store
+ *    flags. Both silently produce a black preview rather than an exception.
  *
  * Run: npm run test:gpu
  */
 import { build } from 'esbuild';
 import path from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
 let pass = 0, fail = 0;
@@ -58,6 +61,48 @@ export function lintShader(src, label = 'shader') {
   }
   if (/void\s+main\s*\(/.test(body) && !/precision\s+(lowp|mediump|highp)\s+float\s*;/.test(body)) {
     problems.push(`${label}: missing a float precision qualifier`);
+  }
+  return problems;
+}
+
+/**
+ * Lints sampler wiring in the renderer against the samplers a shader declares.
+ *
+ * A sampler uniform left at its default unit 0 shares that unit with uTex; if
+ * the two have different texture types (sampler2D vs sampler3D) every draw call
+ * fails with GL_INVALID_OPERATION and the canvas shows only the clear colour.
+ * Nothing throws, so only a static check catches it.
+ */
+export function lintSamplers(shaderSrc, rendererSrc, label = 'shader') {
+  const problems = [];
+  const body = stripComments(shaderSrc);
+  const declared = [...body.matchAll(/uniform\s+(sampler[23]D)\s+(\w+)\s*;/g)]
+    .map((m) => ({ type: m[1], name: m[2] }));
+  const units = new Map();
+  for (const { name, type } of declared) {
+    // Matches gl.uniform1i(U('uLut'), 3) and gl.uniform1i(this.u(prog, 'uLut'), 3).
+    const re = new RegExp(`uniform1i\\(\\s*(?:this\\.)?[uU]\\([^)]*['\"]${name}['\"]\\s*\\)\\s*,\\s*(\\d+)`);
+    const m = rendererSrc.match(re);
+    if (!m) { problems.push(`${label}: sampler "${name}" (${type}) is never assigned a texture unit`); continue; }
+    const unit = Number(m[1]);
+    if (units.has(unit)) problems.push(`${label}: "${name}" and "${units.get(unit)}" share texture unit ${unit}`);
+    else units.set(unit, name);
+  }
+  return problems;
+}
+
+/** texImage3D rejects UNPACK_FLIP_Y_WEBGL / UNPACK_PREMULTIPLY_ALPHA_WEBGL. */
+export function lint3DUploads(rendererSrc) {
+  const problems = [];
+  const src = stripComments(rendererSrc);
+  const sets2DFlags = /pixelStorei\(\s*gl\.UNPACK_FLIP_Y_WEBGL\s*,\s*true\s*\)/.test(src);
+  for (const m of src.matchAll(/texImage3D\(/g)) {
+    // Look back for the nearest enclosing helper call on the same statement.
+    const lineStart = src.lastIndexOf('\n', m.index) + 1;
+    const stmt = src.slice(lineStart, m.index);
+    if (sets2DFlags && !/upload3D\(/.test(stmt)) {
+      problems.push('texImage3D is called while UNPACK_FLIP_Y_WEBGL is enabled; wrap it in upload3D()');
+    }
   }
   return problems;
 }
@@ -147,6 +192,30 @@ eq('rewrite is idempotent', gpu.compatShader(alt), alt);
 eq('no-op on shaders without highp samplers', gpu.compatShader('precision highp float;'), 'precision highp float;');
 ok('rewritten shader still lints clean', lintShader(alt).length === 0);
 ok('every app shader survives the rewrite', names.every((n) => lintShader(gpu.compatShader(shaders[n]), n).length === 0));
+
+console.log('\n— sampler / texture-unit wiring —');
+const rendererSrc = await readFile('src/engine/renderer.ts', 'utf8');
+for (const name of names) {
+  const problems = lintSamplers(shaders[name], rendererSrc, name);
+  ok(`${name}: every sampler has its own unit`, problems.length === 0, problems.join('; '));
+}
+{
+  const shader = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform sampler3D uLut;\nvoid main(){}';
+  ok('flags an unassigned sampler3D (the black-preview bug)',
+    lintSamplers(shader, "gl.uniform1i(U('uTex'), 0);").some((p) => p.includes('uLut')));
+  ok('flags two samplers on one unit',
+    lintSamplers(shader, "gl.uniform1i(U('uTex'), 0); gl.uniform1i(U('uLut'), 0);").some((p) => p.includes('share texture unit 0')));
+  eq('accepts distinct units',
+    lintSamplers(shader, "gl.uniform1i(U('uTex'), 0); gl.uniform1i(U('uLut'), 3);").length, 0);
+}
+{
+  const problems = lint3DUploads(rendererSrc);
+  ok('every texImage3D is wrapped against the 2D pixel-store flags', problems.length === 0, problems.join('; '));
+  ok('flags a bare texImage3D while FLIP_Y is on',
+    lint3DUploads("gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);\ngl.texImage3D(gl.TEXTURE_3D, 0);").length === 1);
+  eq('accepts a wrapped upload',
+    lint3DUploads("gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);\nthis.upload3D(() => gl.texImage3D(gl.TEXTURE_3D, 0));").length, 0);
+}
 
 await rm(dir, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

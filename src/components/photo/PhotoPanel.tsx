@@ -21,7 +21,7 @@ const TOOLS: { id: PhotoTool; label: string; icon: React.ReactNode }[] = [
   { id: 'adjust', label: 'Adjust', icon: <IconSliders /> },
   { id: 'crop', label: 'Crop', icon: <IconCrop /> },
   { id: 'looks', label: 'Looks', icon: <IconPalette /> },
-  { id: 'ai', label: 'AI', icon: <IconWand /> },
+  { id: 'ai', label: 'AI', icon: <IconChip /> },
   { id: 'export', label: 'Export', icon: <IconExport /> },
 ];
 

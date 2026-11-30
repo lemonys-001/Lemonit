@@ -17,6 +17,7 @@
     "test:update": "node scripts/test-update.mjs",
     "test:native": "node scripts/test-native-file.mjs",
     "test:gpu": "node scripts/test-gpu.mjs",
+    "test:a11y": "node scripts/test-a11y.mjs",
     "test:installers": "node scripts/test-installers.mjs",
     "test:installsh": "node scripts/test-install-script.mjs",
     "test:wasm": "node scripts/test-wasm.mjs",

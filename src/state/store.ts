@@ -27,10 +27,22 @@ export interface UIState {
   contextMenu: { x: number; y: number; clipId: string } | null;
   snapEnabled: boolean;
   autosaveAt: number | null;
+  /** Set when the last autosave attempt threw, so the top bar stops claiming "Saved". */
+  autosaveFailed: boolean;
   pickMode: { clipId: string } | null;
   /** Set when the GPU refuses/fails a context or shader, so the UI can explain
    *  the real reason instead of a generic "WebGL unavailable". */
   gpuError: { message: string; detail: string; gpu: string } | null;
+}
+
+/** A destructive action awaiting the user's confirmation. */
+export interface ConfirmRequest {
+  title: string;
+  /** Names the item and spells out what is lost. */
+  body: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
 }
 
 interface Store {
@@ -43,6 +55,7 @@ interface Store {
   scrollX: number;       // timeline scroll px
   exportSettings: ExportSettings;
   ui: UIState;
+  confirm: ConfirmRequest | null;
   toasts: Toast[];
   busy: { label: string; progress: number } | null;
   past: Project[];
@@ -104,6 +117,9 @@ interface Store {
   updateToast: (id: number, patch: Partial<Toast>) => void;
   dismissToast: (id: number) => void;
   setBusy: (b: { label: string; progress: number } | null) => void;
+  /** Open the shared confirmation dialog. */
+  askConfirm: (req: ConfirmRequest) => void;
+  closeConfirm: () => void;
   setExportSettings: (patch: Partial<ExportSettings>) => void;
 }
 
@@ -141,9 +157,11 @@ export const useStore = create<Store>((set, get) => ({
     contextMenu: null,
     snapEnabled: true,
     autosaveAt: null,
+    autosaveFailed: false,
     pickMode: null,
     gpuError: null,
   },
+  confirm: null,
   toasts: [],
   busy: null,
   past: [],
@@ -530,6 +548,8 @@ export const useStore = create<Store>((set, get) => ({
   },
   updateToast: (id, patch) => set({ toasts: get().toasts.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  askConfirm: (req) => set({ confirm: req }),
+  closeConfirm: () => set({ confirm: null }),
   setBusy: (b) => set({ busy: b }),
   setExportSettings: (patch) => set({ exportSettings: { ...get().exportSettings, ...patch } }),
 }));

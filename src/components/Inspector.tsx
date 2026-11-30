@@ -3,7 +3,7 @@ import { useStore, useSelectedClips } from '../state/store';
 import type { Clip, KeyframeProp, CurvePoint } from '../types';
 import { FONT_OPTIONS, FILTER_PRESETS } from '../lib/defaults';
 import { setSelectedSpeed, reverseSelected, detachAudio, splitAtPlayhead } from '../lib/actions';
-import { clamp } from '../lib/utils';
+import { clamp, formatTime } from '../lib/utils';
 import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field } from './ui';
 import { CurvesEditor } from './CurvesEditor';
 import { IconSplit, IconCopy, IconTrash, IconMusic, IconKeyframe, IconFreeze } from './Icons';
@@ -24,18 +24,41 @@ export function Inspector() {
   return (
     <aside className="inspector">
       <div className="inspector-head">
-        <strong style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{clip.text ? 'Text' : clip.name}</strong>
-        <button className="icon-btn" onClick={() => setUI({ inspectorOpen: false })} title="Hide inspector">✕</button>
+        <strong style={{ fontSize: 'var(--fs-md)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{clip.text ? 'Text' : clip.name}</strong>
+        <button className="icon-btn" onClick={() => setUI({ inspectorOpen: false })} title="Hide inspector" aria-label="Hide inspector">✕</button>
       </div>
       <div className="inspector-body">
         {/* quick actions */}
         <div className="row" style={{ gap: 4, marginBottom: 8, flexWrap: 'wrap' }}>
-          <button className="btn sm ghost" onClick={splitAtPlayhead} title="Split"><IconSplit style={{ width: 14, height: 14 }} /></button>
-          <button className="btn sm ghost" onClick={() => useStore.getState().duplicateClips([clip.id])} title="Duplicate"><IconCopy style={{ width: 14, height: 14 }} /></button>
-          {isVideo && <button className="btn sm ghost" onClick={() => void freezeFrameAtPlayhead()} title="Freeze frame"><IconFreeze style={{ width: 14, height: 14 }} /></button>}
-          {isVideo && asset?.hasAudio && <button className="btn sm ghost" onClick={() => detachAudio(clip.id)} title="Detach audio"><IconMusic style={{ width: 14, height: 14 }} /></button>}
-          <button className="btn sm ghost danger" onClick={() => useStore.getState().removeClips([clip.id])} title="Delete"><IconTrash style={{ width: 14, height: 14 }} /></button>
+          <button className="btn sm ghost" onClick={splitAtPlayhead} title="Split" aria-label="Split at playhead"><IconSplit style={{ width: 14, height: 14 }} /></button>
+          <button className="btn sm ghost" onClick={() => useStore.getState().duplicateClips([clip.id])} title="Duplicate" aria-label="Duplicate clip"><IconCopy style={{ width: 14, height: 14 }} /></button>
+          {isVideo && <button className="btn sm ghost" onClick={() => void freezeFrameAtPlayhead()} title="Freeze frame" aria-label="Freeze frame"><IconFreeze style={{ width: 14, height: 14 }} /></button>}
+          {isVideo && asset?.hasAudio && <button className="btn sm ghost" onClick={() => detachAudio(clip.id)} title="Detach audio" aria-label="Detach audio"><IconMusic style={{ width: 14, height: 14 }} /></button>}
+          <button className="btn sm ghost danger" onClick={() => useStore.getState().removeClips([clip.id])} title="Delete" aria-label="Delete clip"><IconTrash style={{ width: 14, height: 14 }} /></button>
         </div>
+
+        {/* Trim by number as well as by dragging: on a phone a short clip is
+            narrower than two 44px handles, so the edge grips cannot be the
+            only way to trim. */}
+        <Section title="Trim" defaultOpen={false}>
+          <InspRow label="Start">
+            <Slider value={clip.start} min={0} max={Math.max(60, clip.start + 60)} step={1 / 30}
+              onChange={(v) => useStore.getState().moveClip(clip.id, v, clip.trackId, false)}
+              format={(v) => formatTime(v)} />
+          </InspRow>
+          <InspRow label="Duration">
+            <Slider value={clip.duration} min={0.1} max={Math.max(60, clip.duration + 60)} step={1 / 30}
+              onChange={(v) => update({ duration: Math.max(0.1, v) }, false)}
+              format={(v) => formatTime(v)} />
+          </InspRow>
+          {isMedia && (
+            <InspRow label="Source in">
+              <Slider value={clip.in} min={0} max={Math.max(0.1, (asset?.duration ?? 1) - 0.1)} step={1 / 30}
+                onChange={(v) => update({ in: clamp(v, 0, Math.max(0, (asset?.duration ?? 1) - 0.1)) }, false)}
+                format={(v) => formatTime(v)} />
+            </InspRow>
+          )}
+        </Section>
 
         {/* text */}
         {clip.text && (
@@ -193,8 +216,11 @@ function KeyframeSection({ clip }: { clip: Clip }) {
             <div className="control" style={{ justifyContent: 'space-between' }}>
               <span className="small faint mono">{kfs.length} keys</span>
               <div className="row" style={{ gap: 4 }}>
-                <button className="icon-btn" style={{ width: 28, height: 28 }} disabled={!inClip}
-                  onClick={() => setKeyframe(clip.id, prop, local, get())} title="Add keyframe at playhead">
+                {/* No inline size: the coarse-pointer rule must be able to
+                    grow this to a 44px tap target. */}
+                <button className="icon-btn kf-btn" disabled={!inClip}
+                  onClick={() => setKeyframe(clip.id, prop, local, get())}
+                  title="Add keyframe at playhead" aria-label={`Add ${label} keyframe at playhead`}>
                   <IconKeyframe style={{ width: 14, height: 14 }} />
                 </button>
                 {kfs.length > 0 && (

@@ -99,4 +99,17 @@ npm run test:wasm     # boots the real FFmpeg core in Node, probes filters
 npm run test:graphs   # 22 end-to-end export-graph encodes
 npm run test:store    # 20 state-machine tests (undo/split/ripple/keyframes)
 npm run test:serve    # 16 desktop protocol-handler tests (incl. traversal)
+npm run test:photo    # 55 photo geometry / histogram / tracking / store tests
+npm run test:update   # 26 native version-compare + update-check tests
+npm run test:native   # 31 Android file-saving tests
+npm run test:gpu      # 43 GLSL portability, context fallback, sampler-unit wiring
+npm run test:a11y     # 127 contrast / focus / touch-target / dialog / keyboard tests
+npm run test:installers  # 129 packaging tests
+npm run test:installsh   # 26 install.sh tests
 ```
+
+`scripts/ci-test.mjs <suite…>` runs the same suites in CI and turns failures into
+GitHub annotations. `test:gpu` and `test:a11y` are static linters — they catch the
+class of defect that produces no exception: a reserved GLSL word that only mobile
+drivers reject, a sampler left on the wrong texture unit (black preview), or a
+contrast token that quietly drops below AA.

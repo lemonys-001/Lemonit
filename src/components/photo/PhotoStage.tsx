@@ -19,7 +19,7 @@ export function PhotoStage() {
   const meta = useActivePhoto();
   const edit = useActiveEdit();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
-  const [stage, setStage] = useState({ w: 640, h: 480 });
+  const [stage, setStage] = useState({ w: 640, h: 480, padX: 32, padY: 32 });
   const [err, setErr] = useState<string | null>(null);
   const [canvasKey, setCanvasKey] = useState(0);
   const [version, setVersion] = useState(0);
@@ -27,7 +27,7 @@ export function PhotoStage() {
   const effectiveEdit = compare ? defaultPhotoEdit() : edit;
   const out = useMemo(() => (meta ? photoOutputSize(meta, effectiveEdit, 1) : { w: 4, h: 3 }), [meta, effectiveEdit]);
   const fit = useMemo(() => {
-    const availW = stage.w - 28, availH = stage.h - 28;
+    const availW = stage.w - stage.padX, availH = stage.h - stage.padY;
     const ar = out.w / out.h;
     let w = availW, h = availW / ar;
     if (h > availH) { h = availH; w = availH * ar; }
@@ -73,7 +73,16 @@ export function PhotoStage() {
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const compute = () => { const r = el.getBoundingClientRect(); setStage({ w: r.width, h: r.height }); };
+    const compute = () => {
+      const r = el.getBoundingClientRect();
+      // Real padding, not a hard-coded 2x14px, so the fit follows the spacing scale.
+      const cs = getComputedStyle(el);
+      setStage({
+        w: r.width, h: r.height,
+        padX: parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight),
+        padY: parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom),
+      });
+    };
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(el);

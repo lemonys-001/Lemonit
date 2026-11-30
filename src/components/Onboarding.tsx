@@ -20,7 +20,7 @@ export function Onboarding() {
   };
   const s = STEPS[step];
   return (
-    <Modal title="" onClose={finish}
+    <Modal title={`Getting started (${step + 1} of ${STEPS.length})`} onClose={finish}
       footer={
         <>
           <button className="btn ghost" onClick={finish}>Skip</button>
@@ -36,7 +36,10 @@ export function Onboarding() {
         <p>{s.body}</p>
       </div>
       <div className="onboard-steps">
-        {STEPS.map((_, i) => <div key={i} className={`onboard-dot ${i === step ? 'active' : ''}`} />)}
+        {STEPS.map((_, i) => (
+          <div key={i} className={`onboard-dot ${i === step ? 'active' : ''}`}
+            role="presentation" aria-hidden="true" />
+        ))}
       </div>
     </Modal>
   );

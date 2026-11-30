@@ -381,7 +381,7 @@ export class Renderer {
     for (let i = 0; i < lut.data.length; i++) bytes[i] = clamp(Math.round(lut.data[i] * 255), 0, 255);
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, n, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaFromRgb(bytes, n));
+    this.upload3D(() => gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, n, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaFromRgb(bytes, n)));
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -447,13 +447,15 @@ export class Renderer {
 
     const lut = clip.color.lutId ? this.lutCache.get(clip.color.lutId) : undefined;
     gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : null);
+    // uLut MUST be pointed at unit 3. Left at its default of 0 it shares a unit
+    // with uTex, and a sampler3D + sampler2D on one unit makes every draw call
+    // fail with "Two textures of different types use the same sampler location"
+    // — the preview then renders nothing but the clear colour.
+    gl.uniform1i(U('uLut'), 3);
+    // A sampler3D still needs a complete 3D texture bound even when unused.
+    gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : this.dummyLut());
     gl.uniform1i(U('uHasLut'), lut ? 1 : 0);
     gl.uniform1f(U('uLutSize'), lut ? lut.size : 33);
-    if (!lut) {
-      // sampler3D must still be bound to a valid 3D texture; create a tiny one
-      gl.bindTexture(gl.TEXTURE_3D, this.dummyLut());
-    }
 
     const c = clip.color;
     gl.uniform2f(U('uTexel'), 1 / srcW, 1 / srcH);
@@ -484,6 +486,22 @@ export class Renderer {
     gl.disable(gl.BLEND);
   }
 
+  /**
+   * UNPACK_FLIP_Y_WEBGL / UNPACK_PREMULTIPLY_ALPHA_WEBGL are set globally for
+   * the 2D source uploads, but WebGL rejects them for texImage3D
+   * (INVALID_OPERATION) — the 3D texture then stays incomplete. Turn them off
+   * around every 3D upload and restore the 2D settings afterwards.
+   */
+  private upload3D(fn: () => void) {
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    try { fn(); } finally {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+  }
+
   private _dummyLut: WebGLTexture | null = null;
   private dummyLut(): WebGLTexture {
     if (this._dummyLut) return this._dummyLut;
@@ -491,9 +509,12 @@ export class Renderer {
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
     const px = new Uint8Array([255, 255, 255, 255]);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    this.upload3D(() => gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px));
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
     this._dummyLut = tex;
     return tex;
   }

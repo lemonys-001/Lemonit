@@ -13,12 +13,14 @@ import { ModelManager } from './components/ModelManager';
 import { Onboarding } from './components/Onboarding';
 import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
+import { MoreMenu } from './components/MoreMenu';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
 import { UpdateBanner } from './components/UpdateBanner';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useAutosave } from './hooks/useAutosave';
-import { loadLastProject } from './db';
+import { loadLastProject, requestPersistence } from './db';
 import { importFiles } from './engine/media';
 import { addAssetToTimeline } from './lib/actions';
 import { clamp } from './lib/utils';
@@ -51,6 +53,16 @@ export default function App() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // The inspector sheet is only meaningful while something is selected; if the
+  // selection empties (delete, undo, new project) drop the stale sheet flag so
+  // the next selection does not pop it open unasked.
+  useEffect(() => {
+    if (selection.length === 0) setShowInspectorSheet(false);
+  }, [selection.length]);
+
+  // Ask the browser not to evict our IndexedDB media under storage pressure.
+  useEffect(() => { void requestPersistence().catch(() => false); }, []);
 
   // load last autosaved project once
   useEffect(() => {
@@ -124,16 +136,23 @@ export default function App() {
       <Toolbar />
 
       {/* mobile tab sheet */}
-      {isMobile && ui.sheet && ui.sheet !== 'inspector' && (
+      {isMobile && ui.sheet && ui.sheet !== 'inspector' && ui.sheet !== 'more' && (
         <Sheet title={TAB_TITLES[ui.sheet] ?? 'Tools'} onClose={() => setUI({ sheet: null })}>
           <PanelContent />
+        </Sheet>
+      )}
+
+      {/* mobile overflow menu: Projects / Models / Shortcuts / Docs / Install */}
+      {isMobile && ui.sheet === 'more' && (
+        <Sheet title="More" onClose={() => setUI({ sheet: null })}>
+          <MoreMenu />
         </Sheet>
       )}
 
       {/* mobile inspector access */}
       {isMobile && selection.length > 0 && !ui.sheet && (
         <button className="btn primary" style={{ position: 'fixed', right: 14, bottom: `calc(var(--toolbar-h) + 14px + env(safe-area-inset-bottom))`, zIndex: 60, boxShadow: 'var(--shadow)' }}
-          onClick={() => setShowInspectorSheet(true)}>
+          onClick={() => setShowInspectorSheet(true)} aria-label="Adjust selected clip">
           <IconSliders style={{ width: 16, height: 16 }} /> Adjust
         </button>
       )}
@@ -145,6 +164,7 @@ export default function App() {
       </>)}
 
       <ContextMenu />
+      <ConfirmDialog />
       <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}

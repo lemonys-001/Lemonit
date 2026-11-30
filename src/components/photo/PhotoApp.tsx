@@ -5,13 +5,13 @@ import { PhotoStage } from './PhotoStage';
 import { PhotoFilmstrip } from './PhotoFilmstrip';
 import { PhotoPanel } from './PhotoPanel';
 import { Sheet } from '../ui';
-import { IconSliders, IconCrop, IconPalette, IconWand, IconExport } from '../Icons';
+import { IconSliders, IconCrop, IconPalette, IconChip, IconWand, IconExport } from '../Icons';
 
 const TOOLS: { id: PhotoTool; label: string; icon: React.ReactNode }[] = [
   { id: 'adjust', label: 'Adjust', icon: <IconSliders /> },
   { id: 'crop', label: 'Crop', icon: <IconCrop /> },
   { id: 'looks', label: 'Looks', icon: <IconPalette /> },
-  { id: 'ai', label: 'AI', icon: <IconWand /> },
+  { id: 'ai', label: 'AI', icon: <IconChip /> },
   { id: 'export', label: 'Export', icon: <IconExport /> },
 ];
 
