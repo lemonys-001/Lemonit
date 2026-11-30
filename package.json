@@ -1,7 +1,7 @@
 {
   "name": "lemonit",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Lemonit \u2014 a free, local-first video & photo editor PWA with on-device AI. No backend, no accounts, no watermark.",
   "type": "module",
   "scripts": {
