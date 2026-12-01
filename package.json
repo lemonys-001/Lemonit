@@ -1,7 +1,7 @@
 {
   "name": "lemonit",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Lemonit \u2014 a free, local-first video & photo editor PWA with on-device AI. No backend, no accounts, no watermark.",
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "test:queue": "node scripts/test-queue.mjs",
     "test:formats": "node scripts/test-formats.mjs",
     "test:safety": "node scripts/test-safety.mjs",
+    "test:licenses": "node scripts/test-licenses.mjs",
     "test:serve": "node scripts/test-serve.mjs",
     "test:photo": "node scripts/test-photo.mjs",
     "test:update": "node scripts/test-update.mjs",
@@ -31,6 +32,7 @@
     "test:installsh": "node scripts/test-install-script.mjs",
     "test:wasm": "node scripts/test-wasm.mjs",
     "build:docs": "node scripts/build-docs.mjs",
+    "licenses": "node scripts/gen-licenses.mjs",
     "icons:desktop": "node scripts/make-desktop-icons.mjs",
     "icons:android": "node scripts/make-android-icons.mjs",
     "android:sync": "npm run build && npx cap sync android",
