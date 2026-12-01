@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { listProjects, loadProject, deleteProject, saveProject, type SavedProject } from '../db';
 import { exportProjectFile, importProjectFile } from '../engine/projectIO';
-import { downloadBlob, formatBytes } from '../lib/utils';
+import { downloadBlob, formatBytes, errorMessage } from '../lib/utils';
 import { Modal } from './ui';
 import { IconFolder, IconPlus, IconUpload, IconDownload, IconTrash } from './Icons';
 
@@ -87,7 +87,7 @@ export function Projects() {
         const f = e.target.files?.[0];
         if (f) {
           try { await importProjectFile(f); setUI({ showProjects: false }); }
-          catch (err) { useStore.getState().toast((err as Error).message, 'error'); }
+          catch (err) { useStore.getState().toast(errorMessage(err), 'error'); }
         }
         e.target.value = '';
       }} />

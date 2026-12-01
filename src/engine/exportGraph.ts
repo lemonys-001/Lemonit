@@ -380,6 +380,8 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
       const postExt = new Map<string, number>();
       for (let i = 0; i < clips.length - 1; i++) {
         const A = clips[i], B = clips[i + 1];
+        // a baked clip is a full-frame render; xfade padding would double-apply its animation
+        if (needsBake(A, baseTrack) || needsBake(B, baseTrack)) continue;
         if (A.transitionOut && Math.abs(B.start - (A.start + A.duration)) < 0.05) {
           postExt.set(A.id, A.transitionOut.duration / 2);
           preExt.set(B.id, A.transitionOut.duration / 2);
@@ -402,12 +404,27 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
         }
         const pre = preExt.get(clip.id) ?? 0;
         const post = postExt.get(clip.id) ?? 0;
-        const seg = baseSegment(clip, pre, post);
+        // Base-track clips used to go straight through the FFmpeg filters, which
+        // silently dropped keyframed position/scale/opacity and any perspective
+        // warp — the export did not match the preview. Anything the filters
+        // cannot express is rendered by the same GPU compositor the preview uses.
+        let seg: { label: string; dur: number } | null;
+        if (needsBake(clip, baseTrack)) {
+          const bk = bakedSegment(clip, baseTrack);
+          if (!bk) continue;
+          const flat = lbl('bsb');
+          chains.push(`[${bk.label}]format=yuv420p[${flat}]`);
+          seg = { label: flat, dur: bk.dur };
+          if (clip.duration > 20) warnings.push(`"${clip.name}" uses keyframes or perspective — baked ${n(clip.duration)}s of PNG frames (slower export).`);
+        } else {
+          seg = baseSegment(clip, pre, post);
+        }
         if (!seg) continue;
         if (acc === null) { acc = seg.label; accDur = seg.dur; }
         else {
           const prev = clips[i - 1];
-          const trans = prev?.transitionOut && Math.abs(clip.start - (prev.start + prev.duration)) < 0.05 ? prev.transitionOut : null;
+          const trans = prev?.transitionOut && !needsBake(prev, baseTrack) && !needsBake(clip, baseTrack)
+            && Math.abs(clip.start - (prev.start + prev.duration)) < 0.05 ? prev.transitionOut : null;
           const o = lbl('bx');
           if (trans) {
             chains.push(`[${acc}][${seg.label}]xfade=transition=${XFADE_NAME[trans.type] ?? 'fade'}:duration=${n(trans.duration)}:offset=${n(accDur - trans.duration / 2)}[${o}]`);
@@ -581,7 +598,11 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     outputArgs.push('-map', `[${acc}]`, ...audioMap,
       '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
       '-b:v', `${n(bitrateMbps)}M`, '-pix_fmt', 'yuv420p');
-    if (audioMap.length) outputArgs.push('-c:a', 'libopus', '-b:a', '160k');
+    // Vorbis, not Opus: this wasm build's libopus wrapper faults ("memory
+    // access out of bounds") on the stereo 48 kHz PCM mix we feed it, which
+    // hung the whole export. libvorbis encodes the same mix cleanly and is a
+    // standard WebM audio codec.
+    if (audioMap.length) outputArgs.push('-c:a', 'libvorbis', '-b:a', '160k');
   } else if (format === 'gif') {
     const gifFps = Math.min(fps, 15);
     outputArgs.push('-map', `[${acc}]`);

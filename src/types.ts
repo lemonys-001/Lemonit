@@ -11,8 +11,31 @@ export type TransitionType =
   | 'crossfade' | 'fadeblack' | 'fadewhite' | 'wipeleft' | 'wiperight'
   | 'slideleft' | 'slideright' | 'circleopen' | 'zoomin' | 'pixelize';
 export type TextAnimation = 'none' | 'fade' | 'rise' | 'pop' | 'typewriter' | 'slide';
-export type Ease = 'linear' | 'ease';
-export type KeyframeProp = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume';
+/** 'ease' is the legacy spelling of 'easeInOut' and still loads from old files. */
+export type Ease = 'linear' | 'ease' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold';
+export type KeyframeProp =
+  | 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume'
+  | 'tiltX' | 'tiltY';
+
+/**
+ * Corner-pin warp, as fractions of the clip's fitted half-size.
+ * Order: top-left, top-right, bottom-right, bottom-left.
+ */
+export interface CornerPin {
+  tl: [number, number];
+  tr: [number, number];
+  br: [number, number];
+  bl: [number, number];
+}
+
+export interface PerspectiveSettings {
+  /** Rotation about the horizontal / vertical axis, degrees (-60..60). */
+  tiltX: number;
+  tiltY: number;
+  /** Virtual camera distance; smaller = stronger foreshortening. */
+  distance: number;
+  pin: CornerPin;
+}
 
 export interface Keyframe { t: number; v: number; ease: Ease }
 export interface CurvePoint { x: number; y: number }
@@ -83,6 +106,8 @@ export interface Clip {
   opacity: number;   // 0..1
   blend: BlendMode;
   crop: { l: number; t: number; r: number; b: number }; // fractions
+  /** 3D tilt + corner-pin warp. */
+  perspective: PerspectiveSettings;
   color: ColorSettings;
   chroma: ChromaSettings;
   mask: MaskSettings;

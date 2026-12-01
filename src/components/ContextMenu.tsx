@@ -1,7 +1,7 @@
 /** Right-click context menu for timeline clips. */
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
-import { splitAtPlayhead, reverseSelected, detachAudio, freezeFrameAtPlayhead } from '../lib/actions';
+import { splitAtPlayhead, reverseSelected, detachAudio, freezeFrameAtPlayhead, trimStartToPlayhead, trimEndToPlayhead } from '../lib/actions';
 import { IconSplit, IconCopy, IconTrash, IconRipple, IconReverse, IconMusic, IconFreeze, IconMerge } from './Icons';
 
 export function ContextMenu() {
@@ -55,6 +55,8 @@ export function ContextMenu() {
     <div className="ctx-menu" style={{ left: x, top: y }} onPointerDown={(e) => e.stopPropagation()}>
       {item('Split at playhead', <IconSplit />, splitAtPlayhead, 'S')}
       {item('Duplicate', <IconCopy />, () => s.duplicateClips([clip.id]), 'Ctrl+D')}
+      {item('Trim start to playhead', <IconSplit />, () => trimStartToPlayhead(), 'I')}
+      {item('Trim end to playhead', <IconSplit />, () => trimEndToPlayhead(), 'O')}
       {item('Merge with next', <IconMerge />, () => s.mergeClips(selection.length > 1 ? selection : [clip.id]))}
       <div className="ctx-sep" />
       {asset && asset.kind !== 'image' && item('Reverse', <IconReverse />, reverseSelected, 'R')}

@@ -17,6 +17,7 @@ export function Preview() {
   const setPlaying = useStore((s) => s.setPlaying);
   const [fit, setFit] = useState({ w: 640, h: 360 });
   const gpuError = useStore((s) => s.ui.gpuError);
+  const gpuRemount = useStore((s) => s.ui.gpuRemount);
   // Bumping this remounts the <canvas>, which is the only reliable way to get a
   // fresh GPU context after one has been lost or refused.
   const [canvasKey, setCanvasKey] = useState(0);
@@ -59,6 +60,12 @@ export function Preview() {
     player.attach(canvas);
     return () => player.detach();
   }, [canvasKey]);
+
+  // The player asks for a fresh canvas after a transient GPU reset. Remounting
+  // is the only reliable way to get a working context back.
+  useEffect(() => {
+    if (gpuRemount > 0) setCanvasKey((k) => k + 1);
+  }, [gpuRemount]);
 
   // fit canvas into the stage
   useEffect(() => {

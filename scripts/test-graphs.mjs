@@ -60,6 +60,27 @@ export async function runGraphTests({ core, run }) {
   };
 
   let pass = 0, fail = 0;
+  // Every bake writes a directory of PNGs into the wasm FS. Without freeing them
+  // between cases the engine runs out of memory after a handful of bakes.
+  const freeInputs = (res) => {
+    for (const inp of res.inputs) {
+      if (inp.kind === 'bake') {
+        const dir = inp.name.split('/')[0];
+        let entries = [];
+        try { entries = core.FS.readdir(dir); } catch {}
+        for (const e of entries) {
+          if (e === '.' || e === '..') continue;
+          try { core.FS.unlink(`${dir}/${e}`); } catch {}
+        }
+        try { core.FS.rmdir(dir); } catch {}
+      } else if (inp.kind === 'text') {
+        try { core.FS.unlink(inp.name); } catch {}
+      }
+    }
+    for (const f of ['pal.png', 'mix.wav', 'out_test.gif', 'out_test.mp4', 'out_test.webm', 'out_test.mp3']) {
+      try { core.FS.unlink(f); } catch {}
+    }
+  };
   const test = (name, project, duration, opts = {}) => {
     const res = buildFFmpegGraph({ ...base, ...opts, project, assets, duration });
     // provide text PNGs / bake frames referenced by the graph
@@ -67,6 +88,13 @@ export async function runGraphTests({ core, run }) {
       if (inp.kind === 'text') {
         const r = run(['-f', 'lavfi', '-i', `color=c=white@0.5:s=${W}x${H}:d=1`, '-frames:v', '1', inp.name]);
         if (r.ret !== 0) throw new Error('text png gen failed');
+      } else if (inp.kind === 'audio' && inp.name === 'mix.wav') {
+        // The real exporter writes a stereo 48 kHz PCM mix here. Generating it
+        // is what exercises the WebM audio encoder — without it every graph
+        // test ran with audioMode 'none' and the broken codec went unnoticed.
+        const r = run(['-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${duration + 0.5}`,
+          '-ac', '2', '-c:a', 'pcm_s16le', '-y', 'mix.wav']);
+        if (r.ret !== 0) throw new Error('mix.wav gen failed');
       } else if (inp.kind === 'bake') {
         const dir = inp.name.split('/')[0];
         try { core.FS.mkdir(dir); } catch {}
@@ -108,8 +136,8 @@ export async function runGraphTests({ core, run }) {
       console.log(`  ✗ ${name}\n${r.logs.slice(-12).join('\n')}`);
       console.log('GRAPH:\n' + res.filterGraph);
       fail++;
-      try { core.FS.unlink(outFile); } catch {}
     }
+    freeInputs(res);
     return res;
   };
 
@@ -204,6 +232,11 @@ export async function runGraphTests({ core, run }) {
 
   // 13. webm + gif + mp3
   test('webm vp8', proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)])]), 1.5, { format: 'webm' });
+  // WebM with real audio: the shipped libopus wrapper crashes on a stereo PCM
+  // mix, so these keep the WebM audio encoder honest.
+  test('webm + mixed wav audio', proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)])]), 1.5, { format: 'webm', audioMode: 'wav' });
+  test('webm + fallback audio', proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)])]), 1.5, { format: 'webm', audioMode: 'fallback' });
+  test('mp4 + mixed wav audio', proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)])]), 1.5, { audioMode: 'wav' });
   test('gif', proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)])]), 1.5, { format: 'gif' });
   test('mp3', proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)])]), 1.5, { format: 'mp3', audioMode: 'fallback' });
 
@@ -211,6 +244,58 @@ export async function runGraphTests({ core, run }) {
   test('range offset', proj([track('t1', 'video', [
     mkClip('c1', 't1', 'a1', 1, 3),
   ])]), 2, { rangeStart: 1.5 });
+
+  // 15. Base-track bake routing. Regression: the base video track went straight
+  //     through the FFmpeg filters, so keyframed scale/rotation/opacity and any
+  //     perspective warp were silently dropped — the exported file did not match
+  //     the preview. Routing is a pure graph property, so most of these assert on
+  //     the built graph; one case really encodes, because the wasm heap cannot
+  //     survive many PNG-sequence encodes in a single run.
+  const check = (name, cond) => {
+    if (cond) { console.log(`  \u2713 ${name}`); pass++; }
+    else { console.log(`  \u2717 ${name}`); fail++; }
+  };
+  const graphOf = (project, duration, opts = {}) =>
+    buildFFmpegGraph({ ...base, ...opts, project, assets, duration });
+  const persp = (o = {}) => ({
+    tiltX: 0, tiltY: 0, distance: 2.5,
+    pin: { tl: [0, 0], tr: [0, 0], br: [0, 0], bl: [0, 0] }, ...o,
+  });
+  const baseWith = (extra) => proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5, extra)])]);
+
+  check('legacy clip without perspective is not baked',
+    graphOf(baseWith({}), 1.5).bakeClips.length === 0);
+  check('all-zero perspective stays on the fast filter path',
+    graphOf(baseWith({ perspective: persp() }), 1.5).bakeClips.length === 0);
+  check('zero distance-only perspective is not baked',
+    graphOf(baseWith({ perspective: persp({ distance: 4 }) }), 1.5).bakeClips.length === 0);
+  check('base-track tilt X is baked',
+    graphOf(baseWith({ perspective: persp({ tiltX: -25 }) }), 1.5).bakeClips.length === 1);
+  check('base-track corner pin is baked',
+    graphOf(baseWith({ perspective: persp({ pin: { tl: [-0.14, 0], tr: [0.14, 0], br: [0, 0], bl: [0, 0] } }) }), 1.5).bakeClips.length === 1);
+  check('a single non-zero pin corner is enough to bake',
+    graphOf(baseWith({ perspective: persp({ pin: { tl: [0, 0], tr: [0, 0], br: [0, 0.05], bl: [0, 0] } }) }), 1.5).bakeClips.length === 1);
+  check('base-track scale keyframes are baked',
+    graphOf(baseWith({ keyframes: { scale: [{ t: 0, v: 1, ease: 'linear' }, { t: 1.5, v: 1.4, ease: 'easeOut' }] } }), 1.5).bakeClips.length === 1);
+  check('base-track opacity keyframes are baked',
+    graphOf(baseWith({ keyframes: { opacity: [{ t: 0, v: 0, ease: 'easeIn' }, { t: 1.5, v: 1, ease: 'linear' }] } }), 1.5).bakeClips.length === 1);
+  check('animated tilt is baked even when the static tilt is zero',
+    graphOf(baseWith({ keyframes: { tiltY: [{ t: 0, v: 0, ease: 'easeInOut' }, { t: 1.5, v: 35, ease: 'linear' }] } }), 1.5).bakeClips.length === 1);
+  check('audio-track clips are never baked',
+    graphOf(proj([track('t1', 'video', [mkClip('c1', 't1', 'a1', 0, 1.5)]),
+      track('t4', 'audio', [mkClip('c4', 't4', 'a2', 0, 1.5, { perspective: persp({ tiltY: 30 }) })])]), 1.5).bakeClips.length === 0);
+
+  const gTrans = graphOf(proj([track('t1', 'video', [
+    mkClip('c1', 't1', 'a1', 0, 1, { perspective: persp({ tiltX: 20 }), transitionOut: { type: 'crossfade', duration: 0.4 } }),
+    mkClip('c2', 't1', 'a2', 1, 1),
+  ])]), 2);
+  check('baked base clip keeps its bake next to a transition', gTrans.bakeClips.length === 1);
+  check('no xfade is applied across a baked base clip', !/xfade/.test(gTrans.filterGraph));
+
+  // one real encode through the new base-track bake path
+  const gTilt = test('base tilt bake (encoded)', baseWith({ perspective: persp({ tiltY: 30 }) }), 1.5);
+  check('encoded base tilt produced a bake input', gTilt.inputs.some((i) => i.kind === 'bake'));
+  check('baked base frames are flattened to yuv420p', /format=yuv420p/.test(gTilt.filterGraph));
 
   console.log(`[graphs] ${pass} passed, ${fail} failed`);
   if (fail > 0) process.exitCode = 1;

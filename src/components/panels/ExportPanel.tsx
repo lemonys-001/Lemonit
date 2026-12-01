@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../state/store';
 import { exportProject, computeExportDims, webCodecsSupport } from '../../engine/exporter';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../../lib/defaults';
-import { downloadBlob, projectDuration, formatBytes } from '../../lib/utils';
+import { downloadBlob, projectDuration, formatBytes, errorMessage } from '../../lib/utils';
 import type { ExportSettings } from '../../types';
 import { IconExport, IconDownload, IconChip } from '../Icons';
 import { Field, Segmented, Slider } from '../ui';
@@ -58,7 +58,13 @@ export function ExportPanel() {
       useStore.getState().toast(`Exported ${result.filename} (${formatBytes(result.blob.size)}) via ${result.engine}`, 'success');
     } catch (e) {
       if ((e as Error).name === 'AbortError') useStore.getState().toast('Export cancelled', 'info');
-      else useStore.getState().toast(`Export failed: ${(e as Error).message}`, 'error');
+      else {
+        // Keep the first line readable in the toast; the full detail (including
+        // the FFmpeg log tail) goes to the console for diagnosis.
+        const full = errorMessage(e);
+        console.error('[lemonit] export failed', full);
+        useStore.getState().toast(`Export failed: ${full.split('\n')[0]}`, 'error');
+      }
     } finally {
       setExporting(false);
       abortRef.current = null;

@@ -1,12 +1,12 @@
 /** Photo preview stage: WebGL canvas driven by the shared compositor. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePhotoStore, useActiveEdit, useActivePhoto } from '../../state/photoStore';
+import { usePhotoStore, useActiveEdit, useActivePhoto , EMPTY_PHOTO_EDIT } from '../../state/photoStore';
 import { getMediaURL } from '../../engine/media';
 import { loadPhotoImage, makeOrientedCanvas, renderPhoto } from '../../engine/photoRender';
 import { photoOutputSize } from '../../photo/edit';
-import { defaultPhotoEdit } from '../../photo/types';
 import { Renderer } from '../../engine/renderer';
 import { IconPhoto, IconCompare } from '../Icons';
+import { errorMessage } from '../../lib/utils';
 
 export function PhotoStage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -24,7 +24,10 @@ export function PhotoStage() {
   const [canvasKey, setCanvasKey] = useState(0);
   const [version, setVersion] = useState(0);
 
-  const effectiveEdit = compare ? defaultPhotoEdit() : edit;
+  // Must be a stable reference: effectiveEdit is a useMemo/useEffect dependency,
+  // so a fresh object here re-runs the render effect, which sets state, which
+  // re-renders — an infinite loop while comparing.
+  const effectiveEdit = compare ? EMPTY_PHOTO_EDIT : edit;
   const out = useMemo(() => (meta ? photoOutputSize(meta, effectiveEdit, 1) : { w: 4, h: 3 }), [meta, effectiveEdit]);
   const fit = useMemo(() => {
     const availW = stage.w - stage.padX, availH = stage.h - stage.padY;
@@ -65,7 +68,7 @@ export function PhotoStage() {
     setImg(null);
     setErr(null);
     if (!activeId) return;
-    getMediaURL(activeId).then(loadPhotoImage).then((im) => { if (alive) setImg(im); }).catch((e) => { if (alive) setErr((e as Error).message); });
+    getMediaURL(activeId).then(loadPhotoImage).then((im) => { if (alive) setImg(im); }).catch((e) => { if (alive) setErr(errorMessage(e)); });
     return () => { alive = false; };
   }, [activeId]);
 
@@ -104,7 +107,7 @@ export function PhotoStage() {
     const rh = Math.max(2, Math.round(fit.h * dpr));
     void renderPhoto(renderer, o.canvas, o.canvas.width, o.canvas.height, effectiveEdit, rw, rh, {
       transparent: meta.hasAlpha, background: '#000000', sourceVersion: o.version,
-    }).catch((e) => setErr((e as Error).message));
+    }).catch((e) => setErr(errorMessage(e)));
   }, [img, meta, effectiveEdit, fit, version]);
 
   return (

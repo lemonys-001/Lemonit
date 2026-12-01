@@ -21,10 +21,21 @@ interface ClipMedia {
   assetId: string;
   srcLoaded: boolean;
   lastUsed: number;
-  audioNodes?: { gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode };
+  audioNodes?: { src: MediaElementAudioSourceNode; gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode };
+  /** Set when the WebAudio graph could not be built, so EQ is unavailable. */
+  audioGraphFailed?: boolean;
+  audioGraphTries?: number;
+  audioGraphNextTry?: number;
   reversedBuffer?: AudioBuffer;
   reversedSource?: AudioBufferSourceNode;
 }
+
+/** Silent GPU-loss recoveries allowed within RECOVERY_WINDOW. One free recovery
+ *  covers the common transient reset; a GPU that drops it again straight away
+ *  stops remounting and shows the error panel with a manual retry instead. */
+const MAX_RECOVERIES = 1;
+const RECOVERY_WINDOW = 30_000;
+const recoveries: number[] = [];
 
 export class Player {
   private renderer: Renderer | null = null;
@@ -54,12 +65,39 @@ export class Player {
       this.renderer.onContextChange = (ok) => {
         this.dirty = true;
         const { setUI } = useStore.getState();
-        if (ok) setUI({ gpuError: null });
-        else setUI({ gpuError: {
-          message: 'The graphics context was lost.',
-          detail: this.renderer?.error?.message ?? 'The GPU reset. It usually recovers on its own; press Retry if the preview stays blank.',
-          gpu: this.renderer?.info ?? '',
-        } });
+        if (ok) {
+          if (this.lossTimer) { clearTimeout(this.lossTimer); this.lossTimer = null; }
+          setUI({ gpuError: null });
+          return;
+        }
+        // A GPU reset is usually transient, so recover silently instead of
+        // interrupting the user. The budget lives at module scope and is NOT
+        // reset by a remount: otherwise a GPU that loses the context again as
+        // soon as it is rebuilt would remount forever and never explain itself.
+        const now = Date.now();
+        while (recoveries.length && now - recoveries[0] > RECOVERY_WINDOW) recoveries.shift();
+        if (recoveries.length < MAX_RECOVERIES) {
+          recoveries.push(now);
+          if (this.lossTimer) clearTimeout(this.lossTimer);
+          this.lossTimer = setTimeout(() => {
+            this.lossTimer = null;
+            if (this.disposed || !this.canvas) return;
+            // The browser may already have handed the context back on its own.
+            if (this.renderer && !this.renderer.lost) {
+              useStore.getState().setUI({ gpuError: null });
+              this.dirty = true;
+              return;
+            }
+            // A lost context stays lost on the same <canvas>: getContext()
+            // returns the identical dead object. Ask React for a new canvas,
+            // which re-runs attach() and builds a clean Renderer.
+            const { ui, setUI } = useStore.getState();
+            setUI({ gpuError: null, gpuRemount: ui.gpuRemount + 1 });
+            console.info('[lemonit] recovering the graphics context automatically');
+          }, 700);
+          return;
+        }
+        this.showContextLoss();
       };
       useStore.getState().setUI({ gpuError: null });
     } catch (e) {
@@ -113,6 +151,7 @@ export class Player {
 
   detach() {
     this.disposed = true;
+    if (this.lossTimer) { clearTimeout(this.lossTimer); this.lossTimer = null; }
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.unsubscribe?.();
@@ -122,6 +161,16 @@ export class Player {
     this.pool.clear();
     this.renderer?.dispose();
     this.renderer = null;
+  }
+
+  private lossTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private showContextLoss() {
+    useStore.getState().setUI({ gpuError: {
+      message: 'The graphics context was lost.',
+      detail: this.renderer?.error?.message ?? 'The GPU reset. Press Retry to rebuild the preview.',
+      gpu: this.renderer?.info ?? '',
+    } });
   }
 
   markDirty() { this.dirty = true; }
@@ -162,6 +211,15 @@ export class Player {
     return m;
   }
 
+  /**
+   * Build the per-clip audio graph (3-band EQ + gain).
+   *
+   * This used to end in a bare `catch {}`. When createMediaElementSource fails
+   * — an element already bound to a context, or a WebView that refuses it —
+   * the clip silently fell back to `el.volume`, which has no EQ at all: the
+   * user set Bass, pressed play, and heard unprocessed audio. Now the failure
+   * is recorded, retried once with a fresh element, and reported.
+   */
   private connectAudio(m: ClipMedia) {
     if (m.audioNodes || !this.audioCtx) return;
     try {
@@ -175,12 +233,43 @@ export class Player {
       high.type = 'highshelf'; high.frequency.value = 5000;
       src.connect(low); low.connect(mid); mid.connect(high); high.connect(gain);
       gain.connect(this.audioCtx.destination);
-      m.audioNodes = { gain, low, mid, high };
-    } catch { /* element already connected or unsupported */ }
+      m.audioNodes = { src, gain, low, mid, high };
+      m.audioGraphFailed = false;
+    } catch (e) {
+      m.audioGraphFailed = true;
+      m.audioGraphTries = (m.audioGraphTries ?? 0) + 1;
+      // Back off, and only give up (and tell the user) after a few attempts:
+      // a WebView often refuses while the context is still suspended and
+      // accepts a moment later, which must not raise a false alarm.
+      m.audioGraphNextTry = performance.now() + 400 * m.audioGraphTries;
+      if (m.audioGraphTries >= 4) {
+        console.warn('[lemonit] clip audio graph unavailable; EQ inactive during playback', e);
+        this.reportAudioGraphFailure();
+      }
+    }
+  }
+
+  /** Warn once per session, not on every frame. */
+  private audioGraphWarned = false;
+  private reportAudioGraphFailure() {
+    if (this.audioGraphWarned) return;
+    this.audioGraphWarned = true;
+    useStore.getState().toast(
+      'This device would not let Lemonit process clip audio, so Bass/Mid/Treble are not applied during playback. Exported files still include them.',
+      'error',
+    );
   }
 
   private destroyMedia(m: ClipMedia) {
     try {
+      // Disconnect the graph too: leaving gain nodes wired to the destination
+      // kept every evicted clip's chain alive for the life of the context.
+      m.audioNodes?.src.disconnect();
+      m.audioNodes?.low.disconnect();
+      m.audioNodes?.mid.disconnect();
+      m.audioNodes?.high.disconnect();
+      m.audioNodes?.gain.disconnect();
+      m.audioNodes = undefined;
       m.reversedSource?.stop();
       m.el.pause();
       m.el.removeAttribute('src');
@@ -381,11 +470,22 @@ export class Player {
     // audio graph
     if (this.audioCtx) this.connectAudio(m);
     const vol = this.clipVolume(clip, local, track);
+    // Retry a failed graph once the context is running: some WebViews refuse
+    // createMediaElementSource while the context is still suspended.
+    if (!m.audioNodes && m.audioGraphFailed && this.audioCtx?.state === 'running' &&
+        (m.audioGraphTries ?? 0) < 4 && performance.now() >= (m.audioGraphNextTry ?? 0)) {
+      m.audioGraphFailed = false;
+      this.connectAudio(m);
+    }
     if (m.audioNodes) {
       m.audioNodes.gain.gain.value = clip.reversed ? 0 : vol;
       m.audioNodes.low.gain.value = clip.eq.low;
       m.audioNodes.mid.gain.value = clip.eq.mid;
       m.audioNodes.high.gain.value = clip.eq.high;
+      // The element must not stay muted from an earlier track-mute: the graph
+      // branch never touched el.muted, so unmuting a track left it silent.
+      el.muted = false;
+      el.volume = 1;
     } else {
       el.volume = clamp(clip.reversed ? 0 : vol, 0, 1);
       el.muted = track.muted || clip.reversed;

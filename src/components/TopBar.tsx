@@ -101,8 +101,10 @@ export function TopBar() {
       {!installed && (
         <button className="icon-btn hide-mobile" onClick={install} title="Install app" aria-label="Install app"><IconInstall /></button>
       )}
-      {/* Below 860px the group above is hidden; this keeps those actions reachable. */}
-      <button className="icon-btn show-mobile" onClick={() => setUI({ sheet: 'more' })}
+      {/* Below 860px the group above is hidden; this keeps those actions reachable.
+          Native builds always get it, even on a wide tablet, because it also holds
+          the only way back to a hidden update chip. */}
+      <button className={`icon-btn ${isNativeApp() ? '' : 'show-mobile'}`} onClick={() => setUI({ sheet: 'more' })}
         title="More" aria-label="More actions" aria-haspopup="menu"><IconGrid /></button>
       <button className="btn primary sm" onClick={() => (mode === 'photo' ? usePhotoStore.getState().setTool('export') : setTab('export'))} title="Export (Ctrl+E)" aria-label="Export">
         <IconExport style={{ width: 15, height: 15 }} /> <span className="hide-mobile">Export</span>

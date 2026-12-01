@@ -5,9 +5,8 @@
  */
 import { create } from 'zustand';
 import type {
-  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp,
-} from '../types';
-import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS } from '../lib/defaults';
+  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease } from '../types';
+import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS, normalizeClip } from '../lib/defaults';
 import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils';
 
 const MAX_HISTORY = 80;
@@ -28,6 +27,10 @@ export interface UIState {
   // finger's release synthesises can be swallowed instead of firing an item.
   contextMenu: { x: number; y: number; clipId: string; viaTouch?: boolean } | null;
   snapEnabled: boolean;
+  /** True once the last project has been read from IndexedDB (or the read
+      failed). Autosave must wait for it, or the initial empty makeProject()
+      gets written as a brand-new record before the real project arrives. */
+  projectLoaded: boolean;
   autosaveAt: number | null;
   /** Set when the last autosave attempt threw, so the top bar stops claiming "Saved". */
   autosaveFailed: boolean;
@@ -35,6 +38,10 @@ export interface UIState {
   /** Set when the GPU refuses/fails a context or shader, so the UI can explain
    *  the real reason instead of a generic "WebGL unavailable". */
   gpuError: { message: string; detail: string; gpu: string } | null;
+  /** Incremented to ask the preview to remount its <canvas>. A lost context
+   *  cannot be revived on the same canvas element, so recovery has to go
+   *  through React the same way the manual "Try again" button does. */
+  gpuRemount: number;
 }
 
 /** A destructive action awaiting the user's confirmation. */
@@ -98,7 +105,9 @@ interface Store {
   duplicateClips: (ids: string[]) => void;
   mergeClips: (ids: string[]) => void;
   moveClip: (id: string, start: number, trackId: string, history?: boolean) => void;
-  setKeyframe: (clipId: string, prop: KeyframeProp, t: number, v: number) => void;
+  setKeyframe: (clipId: string, prop: KeyframeProp, t: number, v: number, ease?: Ease) => void;
+  /** Change how a keyframe interpolates towards the next one. */
+  setKeyframeEase: (clipId: string, prop: KeyframeProp, t: number, ease: Ease) => void;
   removeKeyframe: (clipId: string, prop: KeyframeProp, t: number) => void;
   addTextClip: (style: Partial<ReturnType<typeof defaultText>>, at?: number) => string;
   rippleDeleteRange: (trackId: string, from: number, to: number) => void;
@@ -158,10 +167,12 @@ export const useStore = create<Store>((set, get) => ({
     showProjects: false,
     contextMenu: null,
     snapEnabled: true,
+    projectLoaded: false,
     autosaveAt: null,
     autosaveFailed: false,
     pickMode: null,
     gpuError: null,
+    gpuRemount: 0,
   },
   confirm: null,
   toasts: [],
@@ -233,7 +244,9 @@ export const useStore = create<Store>((set, get) => ({
 
   loadProjectData: (p, assets) => {
     set({
-      project: p,
+      // Older saved projects predate fields like `perspective`; fill them in so
+      // the renderer never reads undefined.
+      project: { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map(normalizeClip) })) },
       assets: Object.fromEntries(assets.map((a) => [a.id, a])),
       selection: [],
       time: 0,
@@ -437,15 +450,24 @@ export const useStore = create<Store>((set, get) => ({
     else get().update(apply);
   },
 
-  setKeyframe: (clipId, prop, t, v) => get().commit((p) => {
+  setKeyframe: (clipId, prop, t, v, ease) => get().commit((p) => {
     const found = findClip(p, clipId);
     if (!found) return;
     const kfs = found.clip.keyframes[prop] ?? [];
     const existing = kfs.find((k) => Math.abs(k.t - t) < 0.02);
-    if (existing) existing.v = v;
-    else kfs.push({ t, v, ease: 'linear' });
+    if (existing) { existing.v = v; if (ease) existing.ease = ease; }
+    else kfs.push({ t, v, ease: ease ?? 'linear' });
     kfs.sort((a, b) => a.t - b.t);
     found.clip.keyframes[prop] = kfs;
+  }),
+
+  setKeyframeEase: (clipId, prop, t, ease) => get().commit((p) => {
+    const found = findClip(p, clipId);
+    if (!found) return;
+    const kfs = found.clip.keyframes[prop];
+    if (!kfs) return;
+    const k = kfs.find((x) => Math.abs(x.t - t) < 0.02);
+    if (k) k.ease = ease;
   }),
 
   removeKeyframe: (clipId, prop, t) => get().commit((p) => {

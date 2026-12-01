@@ -2,7 +2,7 @@
 import type { Asset, Clip } from '../types';
 import { useStore } from '../state/store';
 import { makeClip } from './defaults';
-import { projectDuration, uid, clamp } from './utils';
+import { projectDuration, uid, clamp, errorMessage } from './utils';
 import { grabVideoFrame, getMediaURL } from '../engine/media';
 import { putMedia } from '../db';
 
@@ -80,7 +80,7 @@ export async function freezeFrameAtPlayhead(): Promise<void> {
     useStore.getState().select([stillClip.id]);
     useStore.getState().toast('Freeze frame inserted', 'success');
   } catch (e) {
-    useStore.getState().toast(`Freeze frame failed: ${(e as Error).message}`, 'error');
+    useStore.getState().toast(`Freeze frame failed: ${errorMessage(e)}`, 'error');
   }
 }
 
@@ -135,6 +135,76 @@ export function setSelectedSpeed(speed: number, history = true): void {
     const sourceRange = clip.duration * clip.speed;
     s.updateClip(id, { speed, duration: clamp(sourceRange / speed, 0.1, 3600) }, history);
   }
+}
+
+/**
+ * Trim the selected clips' IN point to the playhead, keeping the source frame
+ * under the playhead fixed (the classic "trim start to playhead").
+ */
+export function trimStartToPlayhead(): void {
+  const s = useStore.getState();
+  const t = s.time;
+  let n = 0;
+  for (const id of s.selection) {
+    const found = s.project.tracks.flatMap((tr) => tr.clips).find((c) => c.id === id);
+    if (!found) continue;
+    const cut = t - found.start;
+    if (cut <= 0.02 || cut >= found.duration - 0.05) continue;
+    s.updateClip(id, {
+      start: t,
+      duration: found.duration - cut,
+      in: found.in + cut * found.speed,
+    });
+    n++;
+  }
+  s.toast(n ? `Trimmed start of ${n} clip${n > 1 ? 's' : ''} to playhead` : 'Put the playhead inside a selected clip', n ? 'success' : 'info');
+}
+
+/** Trim the selected clips' OUT point to the playhead. */
+export function trimEndToPlayhead(): void {
+  const s = useStore.getState();
+  const t = s.time;
+  let n = 0;
+  for (const id of s.selection) {
+    const found = s.project.tracks.flatMap((tr) => tr.clips).find((c) => c.id === id);
+    if (!found) continue;
+    const keep = t - found.start;
+    if (keep <= 0.05 || keep >= found.duration - 0.02) continue;
+    s.updateClip(id, { duration: keep });
+    n++;
+  }
+  s.toast(n ? `Trimmed end of ${n} clip${n > 1 ? 's' : ''} to playhead` : 'Put the playhead inside a selected clip', n ? 'success' : 'info');
+}
+
+/**
+ * Slip: shift which part of the source is shown without moving the clip on the
+ * timeline or changing its length. Traditional NLE slip edit.
+ */
+export function slipSelected(deltaSeconds: number): void {
+  const s = useStore.getState();
+  for (const id of s.selection) {
+    const found = s.project.tracks.flatMap((tr) => tr.clips).find((c) => c.id === id);
+    if (!found || !found.assetId) continue;
+    const asset = s.assets[found.assetId];
+    if (!asset || asset.kind === 'image') continue;
+    const maxIn = Math.max(0, asset.duration - found.duration * found.speed);
+    s.updateClip(id, { in: clamp(found.in + deltaSeconds * found.speed, 0, maxIn) }, false);
+  }
+}
+
+/** Razor every unlocked track at the playhead (not just the selected clip). */
+export function razorAllTracks(): void {
+  const s = useStore.getState();
+  const t = s.time;
+  const ids: string[] = [];
+  for (const track of s.project.tracks) {
+    if (track.locked) continue;
+    const hit = track.clips.find((c) => t > c.start + 0.02 && t < c.start + c.duration - 0.02);
+    if (hit) ids.push(hit.id);
+  }
+  if (!ids.length) { s.toast('No clip under the playhead to cut', 'info'); return; }
+  s.select(ids);
+  splitAtPlayhead();
 }
 
 export function selectAll(): void {

@@ -4,7 +4,7 @@ import { useStore, useSelectedClips } from '../../state/store';
 import { importFiles } from '../../engine/media';
 import { addAssetToTimeline } from '../../lib/actions';
 import { putMedia } from '../../db';
-import { uid, formatDuration } from '../../lib/utils';
+import { uid, formatDuration, errorMessage } from '../../lib/utils';
 import type { Asset } from '../../types';
 import { IconMusic, IconMic, IconUpload, IconWave, IconStop } from '../Icons';
 import { Slider, InspRow, Section, EmptyHint } from '../ui';
@@ -55,7 +55,7 @@ export function AudioPanel() {
       setRecording(true);
       s.setPlaying(true);
     } catch (e) {
-      s.toast(`Microphone unavailable: ${(e as Error).message}`, 'error');
+      s.toast(`Microphone unavailable: ${errorMessage(e)}`, 'error');
     }
   };
 

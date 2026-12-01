@@ -5,6 +5,10 @@ import { Modal } from './ui';
 const SHORTCUTS: [string, string][] = [
   ['Space', 'Play / pause'],
   ['S', 'Split at playhead'],
+  ['Shift+S', 'Razor all unlocked tracks at playhead'],
+  ['I', 'Trim clip start to playhead'],
+  ['O', 'Trim clip end to playhead'],
+  [', / .', 'Slip source one frame (Shift = 1s)'],
   ['Del / Backspace', 'Delete selected'],
   ['Shift + Del', 'Ripple delete'],
   ['Ctrl + Z', 'Undo'],

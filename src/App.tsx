@@ -14,6 +14,7 @@ import { Onboarding } from './components/Onboarding';
 import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
 import { MoreMenu } from './components/MoreMenu';
+import { isNativeApp } from './lib/appUpdate';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -70,7 +71,10 @@ export default function App() {
     loadedRef.current = true;
     void loadLastProject().then((rec) => {
       if (rec) useStore.getState().loadProjectData(rec.project, rec.assets);
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => {
+      // Unblock autosave only after the real project is in place.
+      useStore.getState().setUI({ projectLoaded: true });
+    });
   }, []);
 
   // global file drop
@@ -143,7 +147,7 @@ export default function App() {
       )}
 
       {/* mobile overflow menu: Projects / Models / Shortcuts / Docs / Install */}
-      {isMobile && ui.sheet === 'more' && (
+      {(isMobile || isNativeApp()) && ui.sheet === 'more' && (
         <Sheet title="More" onClose={() => setUI({ sheet: null })}>
           <MoreMenu />
         </Sheet>

@@ -7,12 +7,15 @@ import { useEffect, useState } from 'react';
 import { isNativeApp, checkForUpdate, APP_VERSION, type UpdateInfo } from '../lib/appUpdate';
 import { useStore } from '../state/store';
 import { IconDownload, IconClose, IconInstall } from './Icons';
+import { useUpdateChipHidden, setUpdateChipHidden } from '../hooks/useUpdateChip';
+import { errorMessage } from '../lib/utils';
 
 export function UpdateBanner() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [checking, setChecking] = useState(false);
   const native = isNativeApp();
+  const chipHidden = useUpdateChipHidden();
 
   useEffect(() => {
     if (!native) return;
@@ -35,7 +38,7 @@ export function UpdateBanner() {
         useStore.getState().updateToast(toast, { text: `You're on the latest version (v${APP_VERSION})`, kind: 'success', progress: 1 });
       }
     } catch (e) {
-      useStore.getState().updateToast(toast, { text: `Couldn't check for updates: ${(e as Error).message}`, kind: 'error' });
+      useStore.getState().updateToast(toast, { text: `Couldn't check for updates: ${errorMessage(e)}`, kind: 'error' });
     } finally {
       setChecking(false);
       setTimeout(() => useStore.getState().dismissToast(toast), 3500);
@@ -56,9 +59,22 @@ export function UpdateBanner() {
           <button className="icon-btn" onClick={() => setDismissed(true)} title="Later"><IconClose /></button>
         </div>
       )}
-      <button className="update-chip" onClick={manualCheck} disabled={checking} title="Check for updates">
-        <span className="uc-spin" aria-hidden>⟳</span> {checking ? 'Checking…' : `v${APP_VERSION} · Updates`}
-      </button>
+      {!chipHidden && (
+        <div className="update-chip-wrap">
+          <button className="update-chip" onClick={manualCheck} disabled={checking} title="Check for updates">
+            <span className="uc-spin" aria-hidden>⟳</span> {checking ? 'Checking…' : `v${APP_VERSION} · Updates`}
+          </button>
+          <button
+            className="update-chip-hide icon-btn"
+            onClick={() => {
+              setUpdateChipHidden(true);
+              useStore.getState().toast('Update button hidden. Bring it back from More → Show update button.', 'info');
+            }}
+            title="Hide the update button"
+            aria-label="Hide the update button"
+          ><IconClose /></button>
+        </div>
+      )}
     </>
   );
 }

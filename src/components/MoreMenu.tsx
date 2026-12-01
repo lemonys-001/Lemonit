@@ -6,7 +6,8 @@
 import { useStore } from '../state/store';
 import { isNativeApp } from '../lib/appUpdate';
 import { promptInstall, useInstallPrompt } from '../hooks/useInstallPrompt';
-import { IconFolder, IconChip, IconKeyboard, IconBook, IconInstall, IconSun, IconMoon } from './Icons';
+import { IconFolder, IconChip, IconKeyboard, IconBook, IconInstall, IconSun, IconMoon, IconDownload } from './Icons';
+import { useUpdateChipToggle } from '../hooks/useUpdateChip';
 
 const DOCS_URL = isNativeApp() ? 'docs/index.html' : 'https://lemonys-001.github.io/Lemonit/docs/';
 
@@ -18,6 +19,7 @@ export function MoreMenu() {
   const theme = useStore((s) => s.ui.theme);
   const toggleTheme = useStore((s) => s.toggleTheme);
   const { canInstall, installed } = useInstallPrompt();
+  const [chipHidden, toggleChip] = useUpdateChipToggle();
   const close = () => setUI({ sheet: null });
 
   const openDocs = () => {
@@ -68,6 +70,12 @@ export function MoreMenu() {
       {!installed && (
         <button className="ctx-item" role="menuitem" onClick={() => void install()}>
           <IconInstall /> Install app{canInstall ? '' : ' (browser menu)'}
+        </button>
+      )}
+      {isNativeApp() && (
+        /* The update chip can be hidden; this is the way back. */
+        <button className="ctx-item" role="menuitem" onClick={() => { toggleChip(); close(); }}>
+          <IconDownload /> {chipHidden ? 'Show update button' : 'Hide update button'}
         </button>
       )}
     </div>

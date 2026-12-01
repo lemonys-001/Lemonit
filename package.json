@@ -9,6 +9,7 @@
     "icons": "node scripts/make-icons.mjs",
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --force",
     "preview": "vite preview --host 0.0.0.0",
     "test:graphs": "node scripts/test-wasm.mjs --graphs",
     "test:store": "node scripts/test-store.mjs",

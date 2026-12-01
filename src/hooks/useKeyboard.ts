@@ -2,7 +2,8 @@
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
 import { usePhotoStore } from '../state/photoStore';
-import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll } from '../lib/actions';
+import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll,
+  trimStartToPlayhead, trimEndToPlayhead, razorAllTracks, slipSelected } from '../lib/actions';
 import { projectDuration, downloadBlob } from '../lib/utils';
 
 /** Elements that own their own Space/Enter/Arrow behaviour. */
@@ -59,7 +60,15 @@ export function useKeyboard() {
           s.setPlaying(!s.playing);
           break;
         case 's': case 'S':
-          if (!mod) { e.preventDefault(); splitAtPlayhead(); }
+          if (!mod) { e.preventDefault(); if (e.shiftKey) razorAllTracks(); else splitAtPlayhead(); }
+          break;
+        // Traditional NLE trim keys: I/O trim to playhead, Shift+S razors
+        // every unlocked track, and ,/. slip the source by one frame.
+        case 'i': case 'I':
+          if (!mod) { e.preventDefault(); trimStartToPlayhead(); }
+          break;
+        case 'o': case 'O':
+          if (!mod) { e.preventDefault(); trimEndToPlayhead(); }
           break;
         case 'Delete': case 'Backspace':
           if (s.selection.length) { e.preventDefault(); s.removeClips(s.selection, e.shiftKey); }
@@ -85,6 +94,9 @@ export function useKeyboard() {
           if (sel) { const tr = s.project.tracks.find((t) => t.clips.some((c) => c.id === sel)); if (tr) s.toggleTrack(tr.id, 'muted'); }
           break;
         }
+        // Slip: move the source window without moving the clip on the timeline.
+        case ',': if (!mod) { e.preventDefault(); slipSelected(-(e.shiftKey ? 1 : 1 / fps)); } break;
+        case '.': if (!mod) { e.preventDefault(); slipSelected(e.shiftKey ? 1 : 1 / fps); } break;
         case '?': s.setUI({ showShortcuts: true }); break;
         case 'Escape':
           s.select([]);
