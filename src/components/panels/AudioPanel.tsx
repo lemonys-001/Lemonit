@@ -10,6 +10,7 @@ import { IconMusic, IconMic, IconUpload, IconWave, IconStop } from '../Icons';
 import { Slider, InspRow, Section, EmptyHint } from '../ui';
 import { isAudible } from '../../lib/mix';
 import { markBeats } from '../../lib/beatActions';
+import { cutOnBeats, snapSelectionToBeats, spreadOnBeats, smartCut } from '../../lib/layoutActions';
 import { SFX_LIBRARY, sfxDuration, type SfxCategory } from '../../lib/sfx';
 import { addLibrarySound } from '../../lib/sfxActions';
 import { highpassFor, lowpassFor } from '../../lib/audioEnhance';
@@ -21,6 +22,7 @@ export function AudioPanel() {
   const [beatEvery, setBeatEvery] = useState(1);
   const [libBpm, setLibBpm] = useState(100);
   const [adding, setAdding] = useState('');
+  const [beatJob, setBeatJob] = useState('');
   const assets = useStore((s) => s.assets);
   const selected = useSelectedClips();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -159,6 +161,34 @@ export function AudioPanel() {
             </InspRow>
             <p className="small faint">
               Markers land on the music grid; snapping then pulls cuts onto them.
+            </p>
+            <div className="beat-actions">
+              <button className="btn sm" disabled={!!beatJob} onClick={async () => {
+                setBeatJob('cut');
+                try { await cutOnBeats(clip.id, beatEvery); } finally { setBeatJob(''); }
+              }}>{beatJob === 'cut' ? 'Cutting…' : 'Cut this clip on the beat'}</button>
+              <button className="btn sm" disabled={!!beatJob} onClick={async () => {
+                setBeatJob('snap');
+                try { await snapSelectionToBeats(clip.id); } finally { setBeatJob(''); }
+              }}>{beatJob === 'snap' ? 'Snapping…' : 'Snap selected clips to beats'}</button>
+              <button className="btn sm" disabled={!!beatJob} onClick={async () => {
+                setBeatJob('spread');
+                try { await spreadOnBeats(clip.id, beatEvery); } finally { setBeatJob(''); }
+              }}>{beatJob === 'spread' ? 'Spreading…' : 'Spread selected clips on beats'}</button>
+            </div>
+            <p className="small faint">
+              Select the music clip for these. Snap and spread act on the OTHER selected
+              clips and retime them to whole beats.
+            </p>
+          </Section>
+          <Section title="Smart cut">
+            <button className="btn sm block" disabled={!!beatJob} onClick={async () => {
+              setBeatJob('smart');
+              try { await smartCut(clip.id); } finally { setBeatJob(''); }
+            }}>{beatJob === 'smart' ? 'Analysing…' : 'Remove quiet gaps and close up'}</button>
+            <p className="small faint">
+              Finds gaps below −38 dB longer than 0.28 s, keeps a 60 ms breath around
+              speech, then ripple-deletes the rest. Works on forward clips.
             </p>
           </Section>
         </div>

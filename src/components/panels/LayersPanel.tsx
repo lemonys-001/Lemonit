@@ -3,6 +3,8 @@
  * on top is the thing at the top of the list. Selecting here selects on the
  * timeline and on the canvas — one selection, three views.
  */
+import { LAYOUTS } from '../../lib/layouts';
+import { applyLayout, clearLayout } from '../../lib/layoutActions';
 import { useStore } from '../../state/store';
 import { allLayerRows, layerLabel, layerKind } from '../../lib/layers';
 import { formatTime } from '../../lib/utils';
@@ -117,6 +119,33 @@ export function LayersPanel() {
         <p className="small faint layer-note">
           Tip: click a layer on the preview to select it. Hold Shift to add to the selection.
         </p>
+      </div>
+
+      <div className="panel-section">
+        <div className="panel-label">Split screen &amp; PiP</div>
+        <p className="small faint">
+          Select the clips in order, then pick a layout. Each clip is cropped and placed
+          to fill its cell — still fully editable afterwards.
+        </p>
+        <div className="layout-grid">
+          {LAYOUTS.map((l) => (
+            <button key={l.id} className="btn sm layout-item" title={l.hint}
+              onClick={() => applyLayout(l.id)}>
+              <span className="layout-thumb" aria-hidden="true">
+                {l.cells.map((c, i) => (
+                  <span key={i} style={{
+                    left: `${c.x * 100}%`, top: `${c.y * 100}%`,
+                    width: `${c.w * 100}%`, height: `${c.h * 100}%`,
+                  }} />
+                ))}
+              </span>
+              <span className="layout-name">{l.name}</span>
+            </button>
+          ))}
+        </div>
+        <button className="btn sm ghost block" style={{ marginTop: 8 }} onClick={clearLayout}>
+          Reset position &amp; crop
+        </button>
       </div>
     </>
   );

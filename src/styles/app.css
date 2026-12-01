@@ -786,6 +786,14 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 .sfx-name { font-size: var(--fs-sm); }
 .sfx-dur { font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 
+/* ---- Split-screen / PiP layout picker ---- */
+.layout-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.layout-item { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); height: auto; padding: var(--sp-1); }
+.layout-thumb { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--surface-2); border-radius: var(--radius-xs); overflow: hidden; }
+.layout-thumb span { position: absolute; background: var(--accent); opacity: 0.75; border-radius: 1px; }
+.layout-name { font-size: var(--fs-sm); text-align: left; }
+.beat-actions { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); }
+
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr) !important; }
   .dock, .main > .inspector, .resizer-v { display: none; }
