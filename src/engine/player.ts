@@ -11,6 +11,7 @@ import { useStore } from '../state/store';
 import { Renderer, type DrawItem } from './renderer';
 import { gpuProbe } from './gpu';
 import { textRenderer } from './textRender';
+import { drawRenderer } from './drawRender';
 import { getMediaURL, previewAssetId } from './media';
 import { getLut } from '../db-lut';
 import { clamp, evalKeyframes, projectDuration } from '../lib/utils';
@@ -434,6 +435,15 @@ export class Player {
     const asset = clip.assetId ? s.assets[clip.assetId] : null;
     const local = clamp(t - clip.start, 0, clip.duration);
 
+    // While the crop or mask box is being dragged, show the WHOLE source frame
+    // instead of the already-cropped/masked result. Otherwise the user would be
+    // dragging a box over pixels that are already hidden, with no way to see
+    // what they are about to crop back in. The overlay draws the dimmed offcut.
+    if (s.ui.stageTool !== 'select' && s.ui.stageTool !== 'draw' && s.selection.includes(clip.id)) {
+      if (s.ui.stageTool === 'crop') clip = { ...clip, crop: { l: 0, t: 0, r: 0, b: 0 } };
+      else if (s.ui.stageTool === 'mask') clip = { ...clip, mask: { ...clip.mask, enabled: false } };
+    }
+
     // text / sticker
     if (clip.text) {
       const tr = textRenderer.render(clip, s.project.settings.width, s.project.settings.height, local);
@@ -451,6 +461,18 @@ export class Player {
           y: evalKeyframes(clip.keyframes.y, local, clip.y) + tr.dy,
           scale: evalKeyframes(clip.keyframes.scale, local, clip.scale) * tr.scale,
         },
+      };
+    }
+    // freehand drawing: same project-sized RGBA canvas contract as text
+    if (clip.draw) {
+      const dr = drawRenderer.render(clip, s.project.settings.width, s.project.settings.height, local);
+      return {
+        source: dr.canvas,
+        srcW: s.project.settings.width,
+        srcH: s.project.settings.height,
+        clip,
+        localTime: local,
+        sourceVersion: dr.version,
       };
     }
     if (!asset) return null;

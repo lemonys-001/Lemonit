@@ -18,6 +18,9 @@ const PERSPECTIVE_PRESETS: { label: string; patch: Partial<PerspectiveSettings> 
 ];
 import { clamp, formatTime } from '../lib/utils';
 import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field } from './ui';
+import { CROP_RATIOS, clampCrop } from '../lib/geometry';
+import { applyCropAspect } from './StageOverlay';
+import { IconCrop, IconMask } from './Icons';
 import { CurvesEditor } from './CurvesEditor';
 import { IconSplit, IconCopy, IconTrash, IconMusic, IconKeyframe, IconFreeze } from './Icons';
 import { freezeFrameAtPlayhead } from '../lib/actions';
@@ -27,6 +30,8 @@ export function Inspector() {
   const clip = selected[0];
   const assets = useStore((s) => s.assets);
   const setUI = useStore((s) => s.setUI);
+  const stageTool = useStore((s) => s.ui.stageTool);
+  const cropAspect = useStore((s) => s.ui.cropAspect);
   if (!clip) return null;
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const isMedia = !!asset && asset.kind !== 'image';
@@ -129,12 +134,28 @@ export function Inspector() {
               {['normal', 'screen', 'multiply', 'overlay', 'add', 'darken', 'lighten'].map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
           </InspRow>
-          {!clip.text && (
+          {!clip.text && !clip.draw && (
             <>
-              <InspRow label="Crop L"><Slider value={clip.crop.l} min={0} max={0.45} onChange={(v) => update({ crop: { ...clip.crop, l: v } }, false)} /></InspRow>
-              <InspRow label="Crop R"><Slider value={clip.crop.r} min={0} max={0.45} onChange={(v) => update({ crop: { ...clip.crop, r: v } }, false)} /></InspRow>
-              <InspRow label="Crop T"><Slider value={clip.crop.t} min={0} max={0.45} onChange={(v) => update({ crop: { ...clip.crop, t: v } }, false)} /></InspRow>
-              <InspRow label="Crop B"><Slider value={clip.crop.b} min={0} max={0.45} onChange={(v) => update({ crop: { ...clip.crop, b: v } }, false)} /></InspRow>
+              {/* The box on the preview is the primary control; these sliders
+                  remain for numeric nudging and for keyboard-only use. */}
+              <button className={`btn block sm${stageTool === 'crop' ? ' active' : ''}`}
+                onClick={() => setUI({ stageTool: stageTool === 'crop' ? 'select' : 'crop' })}>
+                <IconCrop /> {stageTool === 'crop' ? 'Done cropping' : 'Drag the crop box on the preview'}
+              </button>
+              <InspRow label="Ratio">
+                <select className="input" value={cropAspect} onChange={(e) => {
+                  const id = e.target.value;
+                  setUI({ cropAspect: id });
+                  update({ crop: applyCropAspect(clip, id, asset?.width || 1920, asset?.height || 1080) });
+                }}>
+                  {CROP_RATIOS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                </select>
+              </InspRow>
+              <InspRow label="Crop L"><Slider value={clip.crop.l} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, l: v }) }, false)} /></InspRow>
+              <InspRow label="Crop R"><Slider value={clip.crop.r} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, r: v }) }, false)} /></InspRow>
+              <InspRow label="Crop T"><Slider value={clip.crop.t} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, t: v }) }, false)} /></InspRow>
+              <InspRow label="Crop B"><Slider value={clip.crop.b} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, b: v }) }, false)} /></InspRow>
+              <button className="btn block sm" onClick={() => update({ crop: { l: 0, t: 0, r: 0, b: 0 } })}>Reset crop</button>
             </>
           )}
         </Section>
@@ -214,10 +235,17 @@ export function Inspector() {
         {!clip.text && (
           <Section title="Mask" defaultOpen={false}>
             <InspRow label="Enable"><Toggle on={clip.mask.enabled} onChange={(v) => update({ mask: { ...clip.mask, enabled: v } })} /></InspRow>
-            <InspRow label="Shape"><Segmented value={clip.mask.shape} onChange={(v) => update({ mask: { ...clip.mask, shape: v } })} options={[{ value: 'rect', label: 'Rect' }, { value: 'ellipse', label: 'Ellipse' }]} /></InspRow>
+            <button className={`btn block sm${stageTool === 'mask' ? ' active' : ''}`}
+              onClick={() => setUI({ stageTool: stageTool === 'mask' ? 'select' : 'mask' })}>
+              <IconMask /> {stageTool === 'mask' ? 'Done placing mask' : 'Drag the mask on the preview'}
+            </button>
+            <InspRow label="Shape"><Segmented value={clip.mask.shape} onChange={(v) => update({ mask: { ...clip.mask, shape: v } })} options={[{ value: 'rect', label: 'Rect' }, { value: 'ellipse', label: 'Ellipse' }, { value: 'linear', label: 'Linear' }, { value: 'mirror', label: 'Mirror' }]} /></InspRow>
+            <InspRow label="Rotation"><Slider value={clip.mask.rotation} min={-180} max={180} onChange={(v) => update({ mask: { ...clip.mask, rotation: v } }, false)} /></InspRow>
             <InspRow label="Width"><Slider value={clip.mask.w} min={0.05} max={1} onChange={(v) => update({ mask: { ...clip.mask, w: v } }, false)} /></InspRow>
             <InspRow label="Height"><Slider value={clip.mask.h} min={0.05} max={1} onChange={(v) => update({ mask: { ...clip.mask, h: v } }, false)} /></InspRow>
-            <InspRow label="Feather"><Slider value={clip.mask.feather} min={0} max={0.3} onChange={(v) => update({ mask: { ...clip.mask, feather: v } }, false)} /></InspRow>
+            <InspRow label="Feather"><Slider value={clip.mask.feather} min={0} max={0.5} onChange={(v) => update({ mask: { ...clip.mask, feather: v } }, false)} /></InspRow>
+            <InspRow label="Position X"><Slider value={clip.mask.x} min={0} max={1} onChange={(v) => update({ mask: { ...clip.mask, x: v } }, false)} /></InspRow>
+            <InspRow label="Position Y"><Slider value={clip.mask.y} min={0} max={1} onChange={(v) => update({ mask: { ...clip.mask, y: v } }, false)} /></InspRow>
             <InspRow label="Invert"><Toggle on={clip.mask.invert} onChange={(v) => update({ mask: { ...clip.mask, invert: v } })} /></InspRow>
           </Section>
         )}

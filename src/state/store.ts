@@ -5,8 +5,10 @@
  */
 import { create } from 'zustand';
 import type {
-  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease } from '../types';
+  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease, StageTool, DrawStroke } from '../types';
 import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS, normalizeClip } from '../lib/defaults';
+import { neighbourTrack } from '../lib/layers';
+import { drawRenderer } from '../engine/drawRender';
 import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils';
 import { resolveStart, overwriteRange } from '../lib/overlap';
 
@@ -45,6 +47,14 @@ export interface UIState {
   gpuRemount: number;
   /** Go-to-time dialog (G). */
   showGoto: boolean;
+  /** Home screen vs the editor. The app opens on Home until a project is chosen. */
+  screen: 'home' | 'editor';
+  /** What the on-canvas overlay is manipulating. */
+  stageTool: StageTool;
+  /** Active crop aspect preset id ('free' = unlocked). */
+  cropAspect: string;
+  /** Brush settings for the drawing tool. */
+  brush: { color: string; width: number; opacity: number; erase: boolean };
 }
 
 /** A destructive action awaiting the user's confirmation. */
@@ -117,6 +127,14 @@ interface Store {
   setKeyframeEase: (clipId: string, prop: KeyframeProp, t: number, ease: Ease) => void;
   removeKeyframe: (clipId: string, prop: KeyframeProp, t: number) => void;
   addTextClip: (style: Partial<ReturnType<typeof defaultText>>, at?: number) => string;
+  /** Create (or reuse) a freehand-drawing clip at the playhead. */
+  addDrawClip: (at?: number, duration?: number) => string;
+  /** Commit one finished brush stroke to a drawing clip. */
+  addStroke: (clipId: string, stroke: DrawStroke) => void;
+  undoStroke: (clipId: string) => void;
+  clearDraw: (clipId: string) => void;
+  /** Bring a layer forward (+1) or send it back (-1) in paint order. */
+  moveLayer: (clipId: string, dir: 1 | -1) => boolean;
   rippleDeleteRange: (trackId: string, from: number, to: number) => void;
 
   // ---- selection / playback ----
@@ -184,6 +202,15 @@ export const useStore = create<Store>((set, get) => ({
     gpuError: null,
     gpuRemount: 0,
     showGoto: false,
+    // Remember where the user left off: a returning editor session reopen
+    // straight into the timeline, a first run lands on Home.
+    screen: (() => {
+      try { return localStorage.getItem('lemonit-screen') === 'editor' ? 'editor' : 'home'; }
+      catch { return 'home'; }
+    })(),
+    stageTool: 'select',
+    cropAspect: 'free',
+    brush: { color: '#f5d90a', width: 0.012, opacity: 1, erase: false },
   },
   confirm: null,
   toasts: [],
@@ -527,6 +554,88 @@ export const useStore = create<Store>((set, get) => ({
     return id;
   },
 
+  addDrawClip: (at, duration) => {
+    const { project, time, addClip, addTrack, selection } = get();
+    // Reuse the drawing clip under the playhead so continued sketching adds to
+    // the same layer instead of stacking a new clip per stroke.
+    const start = at ?? time;
+    const existing = project.tracks
+      .flatMap((t) => t.clips)
+      .find((c) => c.draw && start >= c.start - 0.001 && start < c.start + c.duration);
+    if (existing) { set({ selection: [existing.id] }); return existing.id; }
+    let track = project.tracks.find((t) => t.kind === 'overlay' && t.clips.some((c) => c.draw));
+    if (!track) track = project.tracks.find((t) => t.kind === 'overlay' && !t.clips.length);
+    if (!track) {
+      const id = addTrack('overlay');
+      get().commit((p) => { const t = p.tracks.find((x) => x.id === id); if (t) t.name = 'Drawing'; });
+      track = get().project.tracks.find((t) => t.id === id);
+    }
+    if (!track) return selection[0] ?? '';
+    const id = addClip(track.id, {
+      name: 'Drawing',
+      start,
+      duration: duration ?? 4,
+      draw: { strokes: [], reveal: 0 },
+      colorTag: '#b8f135',
+    });
+    set({ selection: [id] });
+    return id;
+  },
+
+  addStroke: (clipId, stroke) => {
+    if (stroke.points.length < 2) return;
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const c = tr.clips.find((x) => x.id === clipId);
+        if (c?.draw) { c.draw = { ...c.draw, strokes: [...c.draw.strokes, stroke] }; return; }
+      }
+    });
+    drawRenderer.forget(clipId);
+  },
+
+  undoStroke: (clipId) => {
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const c = tr.clips.find((x) => x.id === clipId);
+        if (c?.draw) { c.draw = { ...c.draw, strokes: c.draw.strokes.slice(0, -1) }; return; }
+      }
+    });
+    drawRenderer.forget(clipId);
+  },
+
+  clearDraw: (clipId) => {
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const c = tr.clips.find((x) => x.id === clipId);
+        if (c?.draw) { c.draw = { ...c.draw, strokes: [] }; return; }
+      }
+    });
+    drawRenderer.forget(clipId);
+  },
+
+  moveLayer: (clipId, dir) => {
+    const { project } = get();
+    const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
+    if (!clip) return false;
+    const target = neighbourTrack(project, clip, dir);
+    if (!target) return false;
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const i = tr.clips.findIndex((c) => c.id === clipId);
+        if (i >= 0) {
+          const [moved] = tr.clips.splice(i, 1);
+          moved.trackId = target.id;
+          const dest = p.tracks.find((t) => t.id === target.id);
+          // Land clear of anything already occupying that lane at this time.
+          moved.start = resolveStart(dest?.clips ?? [], moved.start, moved.duration, moved.start, moved.duration);
+          dest?.clips.push(moved);
+          return;
+        }
+      }
+    });
+    return true;
+  },
+
   rippleDeleteRange: (trackId, from, to) => {
     const dur = to - from;
     if (dur <= 0.01) return;
@@ -577,7 +686,12 @@ export const useStore = create<Store>((set, get) => ({
   setZoom: (z) => set({ zoom: clamp(z, 6, 600) }),
   setScrollX: (x) => set({ scrollX: Math.max(0, x) }),
 
-  setUI: (patch) => set({ ui: { ...get().ui, ...patch } }),
+  setUI: (patch) => {
+    if (patch.screen) {
+      try { localStorage.setItem('lemonit-screen', patch.screen); } catch { /* private mode */ }
+    }
+    set({ ui: { ...get().ui, ...patch } });
+  },
   setMode: (m) => {
     localStorage.setItem('lemonit-mode', m);
     set({ ui: { ...get().ui, mode: m, sheet: null } });

@@ -7,6 +7,7 @@
 import type { Asset, Clip, Project } from '../types';
 import { Renderer, type DrawItem } from './renderer';
 import { TextRenderer } from './textRender';
+import { DrawRenderer } from './drawRender';
 import { frameOps, type FrameOp } from './composite';
 import { getMediaURL, previewAssetId } from './media';
 import { getLut } from '../db-lut';
@@ -16,6 +17,7 @@ export class ExportFrameSource {
   private videos = new Map<string, HTMLVideoElement>();
   private images = new Map<string, HTMLImageElement>();
   private text = new TextRenderer();
+  private draw = new DrawRenderer();
   private lutsLoaded = new Set<string>();
 
   async prepare(project: Project, assets: Record<string, Asset>, renderer: Renderer): Promise<void> {
@@ -113,6 +115,10 @@ export class ExportFrameSource {
         },
       };
     }
+    if (clip.draw) {
+      const dr = this.draw.render(clip, projW, projH, localTime);
+      return { source: dr.canvas, srcW: projW, srcH: projH, clip, localTime, sourceVersion: dr.version };
+    }
     if (!clip.assetId) return null;
     const asset = assets[clip.assetId];
     if (!asset) return null;
@@ -164,6 +170,7 @@ export class ExportFrameSource {
     this.videos.clear();
     this.images.clear();
     this.text.invalidate();
+    this.draw.invalidate();
   }
 }
 

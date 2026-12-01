@@ -6,15 +6,19 @@ import { TextPanel } from './panels/TextPanel';
 import { EffectsPanel } from './panels/EffectsPanel';
 import { AIPanel } from './panels/AIPanel';
 import { ExportPanel } from './panels/ExportPanel';
+import { LayersPanel } from './panels/LayersPanel';
+import { DrawPanel } from './panels/DrawPanel';
 
 const TITLES: Record<string, string> = {
-  edit: 'Edit', audio: 'Audio', text: 'Text', effects: 'Effects', ai: 'AI Tools', export: 'Export',
+  edit: 'Edit', layers: 'Layers', audio: 'Audio', text: 'Text', draw: 'Draw', effects: 'Effects', ai: 'AI Tools', export: 'Export',
 };
 
 export function PanelContent() {
   const tab = useStore((s) => s.ui.tab);
   switch (tab) {
     case 'edit': return <MediaPanel />;
+    case 'layers': return <LayersPanel />;
+    case 'draw': return <DrawPanel />;
     case 'audio': return <AudioPanel />;
     case 'text': return <TextPanel />;
     case 'effects': return <EffectsPanel />;

@@ -14,6 +14,7 @@ import { ExportFrameSource } from './frameSource';
 import { frameOps } from './composite';
 import { Renderer } from './renderer';
 import { TextRenderer } from './textRender';
+import { DrawRenderer } from './drawRender';
 import { getMediaBlob, getMediaURL } from './media';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../lib/defaults';
 import { clamp, projectDuration } from '../lib/utils';
@@ -272,19 +273,25 @@ async function runFFmpegExport(req: ExportRequest, dims: { width: number; height
       }
     }
 
-    // ---- render text PNGs ----
+    // ---- render text / drawing PNGs ----
     if (graph.textClips.length) {
-      onProgress('Rendering text', 0.2);
+      onProgress('Rendering overlays', 0.2);
       const tr = new TextRenderer();
+      const dr = new DrawRenderer();
       for (const { clip } of graph.textClips) {
         checkAbort(signal);
-        const result = tr.render(clip, width, height, clip.duration / 2);
+        // A static drawing is one still; an animated one is baked as a sequence
+        // instead, so sampling the midpoint here is only for the static case.
+        const result = clip.draw
+          ? dr.render(clip, width, height, clip.draw.reveal > 0 ? clip.draw.reveal : clip.duration / 2)
+          : tr.render(clip, width, height, clip.duration / 2);
         const blob = await new Promise<Blob>((r) => result.canvas.toBlob((b) => r(b!), 'image/png'));
         const name = `text_${clip.id}.png`;
         await ffWrite(ff, name, blob);
         written.push(name);
       }
       tr.invalidate();
+      dr.invalidate();
     }
 
     // ---- bake complex clips to PNG sequences ----

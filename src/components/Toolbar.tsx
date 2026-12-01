@@ -1,12 +1,14 @@
-/** Bottom tab toolbar: Edit / Audio / Text / Effects / AI / Export. */
+/** Bottom tab toolbar: Edit / Layers / Audio / Text / Draw / Effects / AI / Export. */
 import { useStore } from '../state/store';
 import type { TabId } from '../types';
-import { IconScissors, IconMusic, IconText, IconPalette, IconChip, IconExport } from './Icons';
+import { IconScissors, IconLayers, IconMusic, IconText, IconBrush, IconPalette, IconChip, IconExport } from './Icons';
 
 const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'edit', label: 'Edit', icon: <IconScissors /> },
+  { id: 'layers', label: 'Layers', icon: <IconLayers /> },
   { id: 'audio', label: 'Audio', icon: <IconMusic /> },
   { id: 'text', label: 'Text', icon: <IconText /> },
+  { id: 'draw', label: 'Draw', icon: <IconBrush /> },
   // Palette/chip describe what the tabs do; sparkles+wand said nothing.
   { id: 'effects', label: 'Effects', icon: <IconPalette /> },
   { id: 'ai', label: 'AI', icon: <IconChip /> },

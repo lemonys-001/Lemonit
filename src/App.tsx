@@ -18,6 +18,7 @@ import { GotoDialog } from './components/GotoDialog';
 import { isNativeApp } from './lib/appUpdate';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
+import { Home } from './components/Home';
 import { UpdateBanner } from './components/UpdateBanner';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
@@ -29,7 +30,7 @@ import { clamp } from './lib/utils';
 import { IconSliders } from './components/Icons';
 
 const TAB_TITLES: Record<string, string> = {
-  edit: 'Edit', audio: 'Audio', text: 'Text', effects: 'Effects', ai: 'AI Tools', export: 'Export',
+  edit: 'Edit', layers: 'Layers', audio: 'Audio', text: 'Text', draw: 'Draw', effects: 'Effects', ai: 'AI Tools', export: 'Export',
 };
 
 export default function App() {
@@ -167,6 +168,11 @@ export default function App() {
         </Sheet>
       )}
       </>)}
+
+      {/* Home sits above the editor rather than replacing it, so the preview
+          canvas and its GPU context survive the round trip. z-index stays below
+          the dialogs (100) so deleting a project can still ask for confirmation. */}
+      {ui.screen === 'home' && <Home />}
 
       <ContextMenu />
       <ConfirmDialog />

@@ -61,12 +61,39 @@ export interface ChromaSettings {
   smooth: number;     // 0..1
 }
 
+/** 'linear' is a soft half-plane split; 'mirror' keeps a symmetric band. */
+export type MaskShape = 'rect' | 'ellipse' | 'linear' | 'mirror';
+
 export interface MaskSettings {
   enabled: boolean;
-  shape: 'rect' | 'ellipse';
+  shape: MaskShape;
   x: number; y: number; w: number; h: number; // normalized 0..1 in clip space
   feather: number;  // 0..0.5
   invert: boolean;
+  /** Degrees, about the mask centre. */
+  rotation: number;
+}
+
+/**
+ * One freehand brush stroke. Points are normalized to the PROJECT frame
+ * (0..1), flat [x0,y0,x1,y1,...] so a long stroke stays cheap to clone and
+ * serialize. Width is a fraction of project height, so a stroke keeps its
+ * weight when the project resolution changes.
+ */
+export interface DrawStroke {
+  id: string;
+  points: number[];
+  color: string;
+  width: number;
+  opacity: number;
+  /** Eraser strokes punch holes in earlier strokes instead of adding ink. */
+  erase: boolean;
+}
+
+export interface DrawSettings {
+  strokes: DrawStroke[];
+  /** Seconds to draw the strokes on, in order. 0 = fully visible immediately. */
+  reveal: number;
 }
 
 export interface TextStyle {
@@ -119,6 +146,9 @@ export interface Clip {
   eq: EQSettings;
   // text / sticker
   text: TextStyle | null;
+  /** Freehand drawing overlay. Like text, it rasterizes to a project-sized
+   *  RGBA canvas, so preview and export share one code path. */
+  draw: DrawSettings | null;
   transitionOut: { type: TransitionType; duration: number } | null;
   colorTag: string;
 }
@@ -173,7 +203,10 @@ export interface Asset {
   createdAt: number;
 }
 
-export type TabId = 'edit' | 'audio' | 'text' | 'effects' | 'ai' | 'export';
+export type TabId = 'edit' | 'layers' | 'audio' | 'text' | 'draw' | 'effects' | 'ai' | 'export';
+
+/** What the on-canvas overlay is manipulating. */
+export type StageTool = 'select' | 'crop' | 'mask' | 'draw';
 export type Theme = 'dark' | 'light';
 
 export interface ExportSettings {

@@ -23,6 +23,8 @@ export interface DrawItem {
   noBlend?: boolean;      // photo mode: write straight RGBA (preserve cutout alpha)
 }
 
+export const MASK_SHAPE_INDEX: Record<string, number> = { rect: 0, ellipse: 1, linear: 2, mirror: 3 };
+
 const BLEND_INDEX: Record<string, number> = {
   normal: 0, screen: 1, multiply: 2, overlay: 3, add: 4, darken: 5, lighten: 6,
 };
@@ -580,7 +582,8 @@ export class Renderer {
     gl.uniform1f(U('uChromaSim'), clip.chroma.similarity * 0.6);
     gl.uniform1f(U('uChromaSmooth'), clip.chroma.smooth * 0.3);
     gl.uniform1i(U('uMaskOn'), clip.mask.enabled ? 1 : 0);
-    gl.uniform1i(U('uMaskShape'), clip.mask.shape === 'ellipse' ? 1 : 0);
+    gl.uniform1i(U('uMaskShape'), MASK_SHAPE_INDEX[clip.mask.shape] ?? 0);
+    gl.uniform1f(U('uMaskRot'), (clip.mask.rotation * Math.PI) / 180);
     gl.uniform1i(U('uMaskInvert'), clip.mask.invert ? 1 : 0);
     gl.uniform4f(U('uMaskRect'), clip.mask.x, 1 - clip.mask.y - clip.mask.h, clip.mask.w, clip.mask.h);
     gl.uniform1f(U('uMaskFeather'), clip.mask.feather);

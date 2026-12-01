@@ -3,7 +3,7 @@ import { useStore } from '../state/store';
 import { usePhotoStore } from '../state/photoStore';
 import { isNativeApp } from '../lib/appUpdate';
 import { promptInstall, useInstallPrompt } from '../hooks/useInstallPrompt';
-import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook, IconVideo, IconPhoto, IconGrid } from './Icons';
+import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook, IconVideo, IconPhoto, IconGrid, IconHome } from './Icons';
 
 /**
  * Documentation. The native APK bundles the docs so they open offline from the
@@ -89,6 +89,7 @@ export function TopBar() {
       </div>
       <div className="divider-v hide-mobile" />
       <div className="group hide-mobile">
+        <button className="icon-btn" onClick={() => setUI({ screen: 'home' })} title="Home" aria-label="Home"><IconHome /></button>
         <button className="icon-btn" onClick={() => setUI({ showProjects: true })} title="Projects" aria-label="Projects"><IconFolder /></button>
         <button className="icon-btn" onClick={() => setUI({ showModelManager: true })} title="AI models" aria-label="AI models"><IconChip /></button>
         <button className="icon-btn" onClick={() => setUI({ showShortcuts: true })} title="Shortcuts (?)" aria-label="Keyboard shortcuts"><IconKeyboard /></button>
