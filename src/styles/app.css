@@ -794,6 +794,12 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 .layout-name { font-size: var(--fs-sm); text-align: left; }
 .beat-actions { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); }
 
+/* ---- Photo local adjustments ---- */
+.local-add { display: flex; gap: var(--sp-1); margin-top: var(--sp-2); }
+.local-add .btn { flex: 1 1 auto; }
+.local-presets { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+.local-head { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr) !important; }
   .dock, .main > .inspector, .resizer-v { display: none; }

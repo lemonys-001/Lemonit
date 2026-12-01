@@ -41,6 +41,8 @@ export function makeOrientedCanvas(img: HTMLImageElement, rotation: StepRotation
 }
 
 /** Build a Clip describing the photo edit for the compositor. */
+import { activeLocals, localColor, localMask } from '../photo/locals';
+
 export function buildPhotoClip(edit: PhotoEdit, srcW: number, srcH: number): Clip {
   const c = croppedDims(srcW, srcH, edit.crop);
   return makeClip('photo', {
@@ -90,6 +92,20 @@ export async function renderPhoto(
     source, srcW, srcH, clip, localTime: 0,
     noBlend: true, sourceVersion: opts.sourceVersion,
   }, 'scene');
+
+  // Local adjustments: redraw the same photo with a different grade, masked so
+  // it only composites inside the region. The mask drives alpha, so this is an
+  // ordinary blend over the base — no new shader path, and export gets it free.
+  for (const local of activeLocals(edit.locals)) {
+    await ensureLut(renderer, edit.color.lutId);
+    const lc: Clip = {
+      ...clip,
+      color: localColor(edit.color, local),
+      mask: localMask(local),
+      opacity: Math.max(0, Math.min(1, local.amount)),
+    };
+    renderer.drawClip({ source, srcW, srcH, clip: lc, localTime: 0, sourceVersion: opts.sourceVersion }, 'scene');
+  }
   renderer.endFrame();
 }
 
