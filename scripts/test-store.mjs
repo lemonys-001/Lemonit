@@ -101,5 +101,52 @@ check('deselect', s().selection.length === 0);
 for (let i = 0; i < 100; i++) s().setProjectName('p' + i);
 check('history capped at 80', s().past.length <= 80);
 
+// ---- track occupancy: a track is one lane ----
+{
+  const st = useStore.getState();
+  // a fresh track, so earlier cases' clips cannot interfere
+  const tid = st.addTrack('video');
+  const aId = st.addClip(tid, { name: 'A', start: 0, duration: 4 });
+  const bId = useStore.getState().addClip(tid, { name: 'B', start: 4, duration: 4 });
+  const clipsOf = () => useStore.getState().project.tracks.find((t) => t.id === tid).clips;
+
+  useStore.getState().moveClip(bId, 1, tid);
+  const b1 = clipsOf().find((c) => c.id === bId);
+  check('a normal drag cannot overlap its neighbour', b1.start === 4, `start=${b1.start}`);
+
+  useStore.getState().moveClip(aId, 3, tid);
+  const a1 = clipsOf().find((c) => c.id === aId);
+  check('dragging the first clip right is also blocked', a1.start === 0, `start=${a1.start}`);
+
+  useStore.getState().moveClip(bId, 6, tid);
+  check('moving into free space still works', clipsOf().find((c) => c.id === bId).start === 6);
+
+  // Shift-drag overwrite: drop B onto A's tail
+  useStore.getState().moveClip(bId, 2, tid, true, 'overwrite');
+  const after = clipsOf();
+  const a2 = after.find((c) => c.id === aId);
+  const b2 = after.find((c) => c.id === bId);
+  check('overwrite moves the clip to the dropped range', b2.start === 2, `start=${b2.start}`);
+  check('overwrite trims the covered neighbour', a2.duration === 2, `dur=${a2.duration}`);
+  const sorted = [...after].sort((x, y) => x.start - y.start);
+  let clean = true;
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].start < sorted[i - 1].start + sorted[i - 1].duration - 1e-3) clean = false;
+  }
+  check('no overlap remains after an overwrite', clean);
+}
+
+// ---- solo / duck flags survive a round trip ----
+{
+  const st = useStore.getState();
+  const tr = st.project.tracks.find((t) => t.kind === 'audio');
+  st.toggleTrack(tr.id, 'solo');
+  check('solo toggles on', useStore.getState().project.tracks.find((t) => t.id === tr.id).solo === true);
+  st.toggleTrack(tr.id, 'duck');
+  check('duck toggles on', useStore.getState().project.tracks.find((t) => t.id === tr.id).duck === true);
+  st.toggleTrack(tr.id, 'solo');
+  check('solo toggles off', useStore.getState().project.tracks.find((t) => t.id === tr.id).solo === false);
+}
+
 console.log(`[store] ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

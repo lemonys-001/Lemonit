@@ -13,7 +13,7 @@ import { putMedia } from '../../db';
 import { addAssetToTimeline } from '../../lib/actions';
 import { downloadSRT } from '../../engine/projectIO';
 import { defaultText } from '../../lib/defaults';
-import { uid } from '../../lib/utils';
+import { uid, errorMessage } from '../../lib/utils';
 import type { Asset } from '../../types';
 import {
   IconCaptions, IconPerson, IconWave, IconMusic, IconFilm, IconScissors,
@@ -58,7 +58,7 @@ export function AIPanel() {
       s.updateToast(toastId, { text: `${label} complete`, kind: 'success', progress: 1 });
       setTimeout(() => useStore.getState().dismissToast(toastId), 2500);
     } catch (e) {
-      const msg = (e as Error).message;
+      const msg = errorMessage(e);
       if ((e as Error).name === 'AbortError' || controller.signal.aborted) s.updateToast(toastId, { text: `${label} cancelled`, kind: 'info' });
       else s.updateToast(toastId, { text: `${label} failed: ${msg}`, kind: 'error' });
       setTimeout(() => useStore.getState().dismissToast(toastId), 5000);

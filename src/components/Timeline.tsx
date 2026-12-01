@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { Clip, Track } from '../types';
 import { clamp, formatTime, projectDuration } from '../lib/utils';
+import { resolveStart } from '../lib/overlap';
 import { addAssetToTimeline, splitAtPlayhead } from '../lib/actions';
+import { TRANSITIONS } from '../lib/defaults';
 import { importFiles } from '../engine/media';
 import { ensureWaveform } from '../engine/media';
 import { getPeaks } from '../db';
@@ -145,6 +147,59 @@ export function Timeline() {
     };
   }, [setZoom]);
 
+  // ---- marquee multi-select ----
+  // Drag on empty track space to rubber-band a selection. Clip drags stop
+  // propagation, so this only starts on the background.
+  // The box lives in the ref, not in render state: a fast flick can deliver
+  // pointerdown/move/up before React re-renders, and reading state at pointerup
+  // would then see a stale (null) box and drop the selection.
+  const marqueeRef = useRef<{ x0: number; y0: number; additive: boolean; x: number; y: number; w: number; h: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  const onMarqueeStart = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const host = e.currentTarget as HTMLElement;
+    const r = host.getBoundingClientRect();
+    const x0 = e.clientX - r.left, y0 = e.clientY - r.top;
+    marqueeRef.current = { x0, y0, additive: e.shiftKey, x: x0, y: y0, w: 0, h: 0 };
+    setMarquee({ x: x0, y: y0, w: 0, h: 0 });
+    try { host.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+  };
+
+  const onMarqueeMove = (e: React.PointerEvent) => {
+    const m = marqueeRef.current;
+    if (!m) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    m.x = Math.min(m.x0, x); m.y = Math.min(m.y0, y);
+    m.w = Math.abs(x - m.x0); m.h = Math.abs(y - m.y0);
+    setMarquee({ x: m.x, y: m.y, w: m.w, h: m.h });
+  };
+
+  const onMarqueeEnd = (e: React.PointerEvent) => {
+    const m = marqueeRef.current;
+    marqueeRef.current = null;
+    const box = m ? { x: m.x, y: m.y, w: m.w, h: m.h } : null;
+    setMarquee(null);
+    try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
+    if (!m || !box) return;
+    // A click without a drag clears the selection, as in every NLE.
+    if (box.w < 4 && box.h < 4) { if (!m.additive) useStore.getState().select([]); return; }
+    const host = e.currentTarget as HTMLElement;
+    const hostRect = host.getBoundingClientRect();
+    const hits: string[] = [];
+    for (const el of Array.from(host.querySelectorAll('.clip')) as HTMLElement[]) {
+      const cr = el.getBoundingClientRect();
+      const cx = cr.left - hostRect.left, cy = cr.top - hostRect.top;
+      if (cx < box.x + box.w && cx + cr.width > box.x && cy < box.y + box.h && cy + cr.height > box.y) {
+        const id = el.dataset.clipId;
+        if (id) hits.push(id);
+      }
+    }
+    useStore.getState().select(hits, m.additive);
+  };
+
   // ---- ruler scrub ----
   const scrubbing = useRef(false);
   const rulerScrub = (e: React.PointerEvent) => {
@@ -222,25 +277,46 @@ export function Timeline() {
           <div
             className="ruler"
             style={{ width: innerWidth + HEAD_W }}
-            onPointerDown={(e) => { scrubbing.current = true; (e.target as HTMLElement).setPointerCapture(e.pointerId); rulerScrub(e); }}
+            onPointerDown={(e) => { scrubbing.current = true; try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* noop */ } rulerScrub(e); }}
             onPointerMove={(e) => { if (scrubbing.current) rulerScrub(e); }}
             onPointerUp={() => { scrubbing.current = false; }}
           >
             <RulerTicks zoom={zoom} width={innerWidth} duration={duration} />
+            {project.markers.map((m) => (
+              <button
+                key={m}
+                className="marker-flag"
+                style={{ left: HEAD_W + m * zoom }}
+                title={`Marker ${formatTime(m)} — click to jump, right-click to remove`}
+                aria-label={`Marker at ${formatTime(m)}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); useStore.getState().setTime(m); }}
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); useStore.getState().removeMarker(m); }}
+              />
+            ))}
           </div>
 
           {/* tracks */}
-          <div className="tracks">
+          <div
+            className="tracks"
+            onPointerDown={onMarqueeStart}
+            onPointerMove={onMarqueeMove}
+            onPointerUp={onMarqueeEnd}
+            onPointerCancel={onMarqueeEnd}
+          >
             {project.tracks.map((track) => (
               <TrackRow key={track.id} track={track} zoom={zoom} snap={snap} setSnapLine={setSnapLine} />
             ))}
+            {marquee && (
+              <div className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} aria-hidden />
+            )}
           </div>
 
           {/* playhead */}
           <div className="playhead" style={{ left: HEAD_W + time * zoom }}>
             <div
               className="playhead-handle"
-              onPointerDown={(e) => { scrubbing.current = true; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+              onPointerDown={(e) => { scrubbing.current = true; try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* noop */ } }}
               onPointerMove={(e) => { if (scrubbing.current) rulerScrub(e); }}
               onPointerUp={() => { scrubbing.current = false; }}
             />
@@ -253,7 +329,14 @@ export function Timeline() {
             inside it centred at x~492 on a 390px phone and only "Drop" was
             visible. Here it centres in the scroll viewport instead. */}
         {project.tracks.every((t) => t.clips.length === 0) && (
-          <div className="timeline-empty">Drop media here, or import from the Edit tab</div>
+          <div className="timeline-empty">
+            {/* One block child: a flex container would split the sentence into
+                anonymous items and defeat text-wrap. "Edit tab" is kept whole so
+                a narrow timeline cannot orphan the word "tab" on its own line. */}
+            <span className="te-copy">
+              Drop media here, or import from the <span className="nowrap">Edit tab</span>
+            </span>
+          </div>
         )}
       </div>
     </div>
@@ -371,7 +454,9 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   const assets = useStore((s) => s.assets);
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const selected = selection.includes(clip.id);
-  const drag = useRef<{ mode: 'move' | 'left' | 'right'; startX: number; startY: number; origStart: number; origDur: number; origIn: number; moved: boolean } | null>(null);
+  const drag = useRef<{ mode: 'move' | 'left' | 'right'; startX: number; startY: number; origStart: number; origDur: number; origIn: number; moved: boolean; roll: boolean; neighbourId: string | null; neighbourStart: number; neighbourDur: number; neighbourIn: number } | null>(null);
+  /** Where the pointer wants the clip, and whether that spot is taken. */
+  const [drop, setDrop] = useState<{ left: number; width: number; blocked: boolean; overwrite: boolean } | null>(null);
   const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearLongPress = useCallback(() => {
     if (longPress.current !== null) { clearTimeout(longPress.current); longPress.current = null; }
@@ -379,6 +464,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   useEffect(() => clearLongPress, [clearLongPress]);
   const [wave, setWave] = useState<Float32Array | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [transOpen, setTransOpen] = useState(false);
 
   useEffect(() => {
     if (asset && (asset.kind === 'audio' || (asset.kind === 'video' && track.kind === 'audio'))) {
@@ -394,10 +480,19 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   const onPointerDown = (e: React.PointerEvent, mode: 'move' | 'left' | 'right') => {
     if (track.locked) return;
     e.stopPropagation();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     select([clip.id], e.shiftKey);
     useStore.getState().beginHistory();
-    drag.current = { mode, startX: e.clientX, startY: e.clientY, origStart: clip.start, origDur: clip.duration, origIn: clip.in, moved: false };
+    // Alt-drag on a trim handle is a roll edit: the cut point moves and the
+    // neighbouring clip absorbs the difference, so the total length is kept.
+    const roll = e.altKey && mode !== 'move';
+    let neighbourId: string | null = null, neighbourStart = 0, neighbourDur = 0, neighbourIn = 0;
+    if (roll) {
+      const edge = mode === 'right' ? clip.start + clip.duration : clip.start;
+      const nb = track.clips.find((c) => c.id !== clip.id && Math.abs((mode === 'right' ? c.start : c.start + c.duration) - edge) < 0.05);
+      if (nb) { neighbourId = nb.id; neighbourStart = nb.start; neighbourDur = nb.duration; neighbourIn = nb.in; }
+    }
+    drag.current = { mode, startX: e.clientX, startY: e.clientY, origStart: clip.start, origDur: clip.duration, origIn: clip.in, moved: false, roll: roll && !!neighbourId, neighbourId, neighbourStart, neighbourDur, neighbourIn };
     setDragging(true);
 
     // Long-press opens the clip menu on touch. Ripple delete and Duplicate left
@@ -411,6 +506,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
         drag.current = null;
         setDragging(false);
         setSnapLine(null);
+        setDrop(null);
         setUI({ contextMenu: { x, y, clipId: clip.id, viaTouch: true } });
       }, 500);
     }
@@ -443,7 +539,15 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
       }
       const snapped = snap(newStart, clip.id);
       if (snapped !== newStart) setSnapLine(snapped); else setSnapLine(null);
-      s.moveClip(clip.id, snapped, targetTrack.id, false);
+      // A track is one lane. Show where the pointer is asking to drop, and
+      // whether that range is already taken, before the store clamps it.
+      const others = targetTrack.clips.filter((c) => c.id !== clip.id);
+      const refStart = targetTrack.id === track.id ? d.origStart : clip.start;
+      const overwrite = e.shiftKey;
+      const resolved = overwrite ? snapped : resolveStart(others, refStart, d.origDur, snapped, clip.duration);
+      const blocked = !overwrite && Math.abs(resolved - snapped) > 0.005;
+      setDrop({ left: snapped * zoom, width, blocked, overwrite });
+      s.moveClip(clip.id, snapped, targetTrack.id, false, overwrite ? 'overwrite' : 'resolve');
     } else if (d.mode === 'left') {
       let delta = dx;
       const minDelta = -d.origStart; // start >= 0
@@ -456,7 +560,19 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
       let newStart = snap(d.origStart + delta, clip.id);
       delta = newStart - d.origStart;
       if (Math.abs(newStart - (d.origStart + dx)) > 0.001) setSnapLine(newStart); else setSnapLine(null);
-      const newIn = clip.reversed ? d.origIn + delta * clip.speed : d.origIn + delta * clip.speed;
+      const newIn = d.origIn + delta * clip.speed;
+      if (d.roll && d.neighbourId) {
+        // Roll: give the neighbour exactly what this clip takes.
+        const nbDelta = delta;
+        const nbDur = d.neighbourDur + nbDelta;
+        if (nbDur > 0.1) {
+          s.updateClip(d.neighbourId, { duration: nbDur, in: Math.max(0, d.neighbourIn + nbDelta * clip.speed) }, false);
+        } else return;
+      } else {
+        const prev = track.clips.filter((c) => c.id !== clip.id && c.start + c.duration <= d.origStart + 0.001);
+        const limit = prev.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
+        if (newStart < limit) return;
+      }
       s.updateClip(clip.id, { start: newStart, duration: d.origDur - delta, in: Math.max(0, newIn) }, false);
     } else {
       let newDur = Math.max(0.1, d.origDur + dx);
@@ -468,6 +584,17 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
         newDur = endSnap - d.origStart;
         setSnapLine(endSnap);
       } else setSnapLine(null);
+      if (d.roll && d.neighbourId) {
+        const nbDelta = newDur - d.origDur;
+        const nbDur = d.neighbourDur - nbDelta;
+        if (nbDur > 0.1) {
+          s.updateClip(d.neighbourId, { start: d.neighbourStart + nbDelta, duration: nbDur, in: Math.max(0, d.neighbourIn + nbDelta * clip.speed) }, false);
+        } else return;
+      } else {
+        const next = track.clips.filter((c) => c.id !== clip.id && c.start >= d.origStart + d.origDur - 0.001);
+        const limit = next.reduce((m, c) => Math.min(m, c.start), Infinity);
+        if (d.origStart + newDur > limit) newDur = limit - d.origStart;
+      }
       s.updateClip(clip.id, { duration: Math.max(0.1, newDur) }, false);
     }
   };
@@ -480,7 +607,8 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
     drag.current = null;
     setDragging(false);
     setSnapLine(null);
-    (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
+    setDrop(null);
+    try { (e.target as HTMLElement).releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
   };
 
   const onPointerCancel = () => { clearLongPress(); };
@@ -494,9 +622,22 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   const thumbs = asset?.thumb && track.kind !== 'audio' ? Math.max(1, Math.ceil(width / 90)) : 0;
 
   return (
+    <>
+    {drop && (
+      <div
+        className={`drop-ghost ${drop.blocked ? 'blocked' : ''} ${drop.overwrite ? 'overwrite' : ''}`}
+        style={{ left: drop.left, width }}
+        aria-hidden
+      >
+        <span className="dg-hint">
+          {drop.overwrite ? 'Overwrite' : drop.blocked ? 'Taken — hold Shift to overwrite' : 'Drop here'}
+        </span>
+      </div>
+    )}
     <div
       className={`clip ${track.kind} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       style={{ left, width }}
+      data-clip-id={clip.id}
       role="button"
       tabIndex={0}
       aria-pressed={selected}
@@ -537,13 +678,41 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
       {Object.values(clip.keyframes).flat().filter(Boolean).slice(0, 12).map((kf, i) => (
         <div key={i} className="kf-diamond" style={{ left: clamp(kf!.t * zoom, 2, width - 8) }} />
       ))}
+      {!track.locked && track.kind !== 'audio' && (
+        <button
+          className={`trans-handle ${clip.transitionOut ? 'set' : ''}`}
+          title={clip.transitionOut ? `Transition: ${clip.transitionOut.type} — click to change` : 'Add a transition into the next clip'}
+          aria-label={`Transition from ${clip.name}`}
+          aria-expanded={transOpen}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); select([clip.id]); setTransOpen((v) => !v); }}
+        >⇄</button>
+      )}
+      {transOpen && (
+        <div className="trans-menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
+          {TRANSITIONS.map((t) => (
+            <button key={t.id} role="menuitem" className={`ctx-item ${clip.transitionOut?.type === t.id ? 'active' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                useStore.getState().updateClip(clip.id, { transitionOut: { type: t.id, duration: clip.transitionOut?.duration ?? 0.6 } });
+                setTransOpen(false);
+              }}>{t.label}</button>
+          ))}
+          <button role="menuitem" className="ctx-item" onClick={(e) => {
+            e.stopPropagation();
+            useStore.getState().updateClip(clip.id, { transitionOut: null });
+            setTransOpen(false);
+          }}>None</button>
+        </div>
+      )}
       {!track.locked && (
         <>
-          <div className="trim-handle left" onPointerDown={(e) => onPointerDown(e, 'left')} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
-          <div className="trim-handle right" onPointerDown={(e) => onPointerDown(e, 'right')} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
+          <div className="trim-handle left" title="Drag to trim · Alt-drag to roll the cut" onPointerDown={(e) => onPointerDown(e, 'left')} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
+          <div className="trim-handle right" title="Drag to trim · Alt-drag to roll the cut" onPointerDown={(e) => onPointerDown(e, 'right')} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
         </>
       )}
     </div>
+    </>
   );
 }
 

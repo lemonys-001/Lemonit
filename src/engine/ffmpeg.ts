@@ -6,6 +6,7 @@
  * and runs in every modern browser, including iOS Safari.
  */
 import { FFmpeg } from '@ffmpeg/ffmpeg';
+import { errorMessage } from '../lib/utils';
 
 let instance: FFmpeg | null = null;
 let loadPromise: Promise<FFmpeg> | null = null;
@@ -35,11 +36,20 @@ export async function getFFmpeg(onProgress?: (p: number) => void): Promise<FFmpe
       ff.on('progress', ({ progress }) => {
         if (progressHandler && isFinite(progress)) progressHandler(Math.min(1, Math.max(0, progress)));
       });
-      await ff.load({
-        classWorkerURL: appURL('ffmpeg/esm/worker.js'),
-        coreURL: appURL('ffmpeg/core/ffmpeg-core.js'),
-        wasmURL: appURL('ffmpeg/core/ffmpeg-core.wasm'),
-      });
+      try {
+        await ff.load({
+          classWorkerURL: appURL('ffmpeg/esm/worker.js'),
+          coreURL: appURL('ffmpeg/core/ffmpeg-core.js'),
+          wasmURL: appURL('ffmpeg/core/ffmpeg-core.wasm'),
+        });
+      } catch (e) {
+        // ff.load rejects with a bare string from the worker, so surface the
+        // real cause plus the log tail instead of "undefined".
+        const tail = ffmpegLogTail();
+        throw new Error(
+          `FFmpeg could not start: ${errorMessage(e)}` + (tail ? `\n${tail}` : ''),
+        );
+      }
       instance = ff;
       return ff;
     })();

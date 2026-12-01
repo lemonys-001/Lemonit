@@ -8,6 +8,27 @@ export function uid(prefix = 'id'): string {
     .slice(2, 8)}`;
 }
 
+/**
+ * Read a message out of anything that was thrown.
+ *
+ * Not everything rejects with an Error: @ffmpeg/ffmpeg's worker posts
+ * `e.toString()`, so it rejects with a plain string. `(e as Error).message`
+ * then yields `undefined`, which is how every export failure surfaced as
+ * "Export failed: undefined" and hid the real cause.
+ */
+export function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message || e.name || 'Unknown error';
+  if (typeof e === 'string') return e;
+  if (e && typeof e === 'object') {
+    const o = e as { message?: unknown; error?: unknown; name?: unknown };
+    if (typeof o.message === 'string' && o.message) return o.message;
+    if (typeof o.error === 'string' && o.error) return o.error;
+    if (typeof o.name === 'string' && o.name) return o.name;
+    try { return JSON.stringify(e); } catch { /* circular */ }
+  }
+  return String(e);
+}
+
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const round = (v: number, digits = 3) => {
@@ -106,8 +127,20 @@ export function easeInOut(t: number): number {
 }
 
 /** Evaluate keyframes at local time t (seconds from clip start). */
+/** Map an easing name to a 0..1 progress curve. */
+export function easeProgress(ease: string | undefined, t: number): number {
+  switch (ease) {
+    case 'ease':
+    case 'easeInOut': return easeInOut(t);
+    case 'easeIn': return t * t;
+    case 'easeOut': return 1 - (1 - t) * (1 - t);
+    case 'hold': return 0;          // stay on the previous value until the next key
+    default: return t;              // linear
+  }
+}
+
 export function evalKeyframes(
-  kfs: { t: number; v: number; ease: 'linear' | 'ease' }[] | undefined,
+  kfs: { t: number; v: number; ease?: string }[] | undefined,
   t: number,
   fallback: number
 ): number {
@@ -118,8 +151,7 @@ export function evalKeyframes(
     const a = kfs[i], b = kfs[i + 1];
     if (t >= a.t && t <= b.t) {
       const raw = b.t === a.t ? 1 : (t - a.t) / (b.t - a.t);
-      const p = a.ease === 'ease' ? easeInOut(raw) : raw;
-      return lerp(a.v, b.v, p);
+      return lerp(a.v, b.v, easeProgress(a.ease, raw));
     }
   }
   return fallback;

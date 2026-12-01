@@ -262,9 +262,15 @@ export const usePhotoStore = create<PhotoStore>((set, get) => ({
   setBusy: (b) => set({ busy: b }),
 }));
 
-/** Selector: the active photo's edit (or a default). */
+// A selector must return a STABLE snapshot. defaultPhotoEdit() allocates a new
+// object on every call, so with no active photo (always true on first open)
+// useSyncExternalStore saw a new value each time and re-rendered forever —
+// React #185, which unmounted the whole app. Share one frozen empty edit.
+export const EMPTY_PHOTO_EDIT: PhotoEdit = Object.freeze(defaultPhotoEdit());
+
+/** Selector: the active photo's edit (or the shared empty edit). */
 export function useActiveEdit(): PhotoEdit {
-  return usePhotoStore((s) => (s.activeId && s.edits[s.activeId]) || defaultPhotoEdit());
+  return usePhotoStore((s) => (s.activeId && s.edits[s.activeId]) || EMPTY_PHOTO_EDIT);
 }
 
 export function useActivePhoto(): PhotoMeta | null {

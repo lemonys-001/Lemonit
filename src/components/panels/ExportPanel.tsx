@@ -1,9 +1,10 @@
 /** Export tab: format / resolution / fps / bitrate / presets / engine. */
+import { exportAdvisories } from '../../lib/advisories';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../state/store';
 import { exportProject, computeExportDims, webCodecsSupport } from '../../engine/exporter';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../../lib/defaults';
-import { downloadBlob, projectDuration, formatBytes } from '../../lib/utils';
+import { downloadBlob, projectDuration, formatBytes, errorMessage } from '../../lib/utils';
 import type { ExportSettings } from '../../types';
 import { IconExport, IconDownload, IconChip } from '../Icons';
 import { Field, Segmented, Slider } from '../ui';
@@ -14,6 +15,7 @@ export function ExportPanel() {
   const settings = useStore((s) => s.exportSettings);
   const setSettings = useStore((s) => s.setExportSettings);
   const selection = useStore((s) => s.selection);
+  const advisories = exportAdvisories(project);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState({ phase: '', p: 0 });
   const [wcSupport, setWcSupport] = useState<boolean | null>(null);
@@ -58,7 +60,13 @@ export function ExportPanel() {
       useStore.getState().toast(`Exported ${result.filename} (${formatBytes(result.blob.size)}) via ${result.engine}`, 'success');
     } catch (e) {
       if ((e as Error).name === 'AbortError') useStore.getState().toast('Export cancelled', 'info');
-      else useStore.getState().toast(`Export failed: ${(e as Error).message}`, 'error');
+      else {
+        // Keep the first line readable in the toast; the full detail (including
+        // the FFmpeg log tail) goes to the console for diagnosis.
+        const full = errorMessage(e);
+        console.error('[lemonit] export failed', full);
+        useStore.getState().toast(`Export failed: ${full.split('\n')[0]}`, 'error');
+      }
     } finally {
       setExporting(false);
       abortRef.current = null;
@@ -145,6 +153,17 @@ export function ExportPanel() {
             <IconChip style={{ width: 12, height: 12, verticalAlign: -2 }} />{' '}
             {wcSupport === null ? 'Checking WebCodecs…' : wcSupport ? 'WebCodecs GPU acceleration available' : 'WebCodecs unavailable — using FFmpeg.wasm'}
           </div>
+        </div>
+      )}
+
+      {/* Pre-flight notes: black gaps and an audio tail are legitimate edits,
+          but you want to know before a two-minute encode, not after. */}
+      {!exporting && advisories.length > 0 && settings.format !== 'mp3' && (
+        <div className="panel-section export-notes" role="status">
+          <div className="panel-label">Before you export</div>
+          {advisories.map((a, i) => (
+            <p key={i} className="small export-note">{a.text}</p>
+          ))}
         </div>
       )}
 

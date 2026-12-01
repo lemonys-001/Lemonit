@@ -2,13 +2,16 @@
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
 import { saveProject } from '../db';
-import { debounce } from '../lib/utils';
+import { debounce, errorMessage } from '../lib/utils';
 
 /** Only nag once per failure streak, not on every keystroke. */
 let warned = false;
 
 const persist = debounce(() => {
-  const { project, assets, setUI, toast } = useStore.getState();
+  const { project, assets, setUI, toast, ui } = useStore.getState();
+  // Do not write the placeholder project that exists before IndexedDB answers:
+  // it created empty duplicate "Untitled project" rows on slow devices.
+  if (!ui.projectLoaded) return;
   void saveProject(project, assets)
     .then(() => {
       setUI({ autosaveAt: Date.now(), autosaveFailed: false });
@@ -23,7 +26,7 @@ const persist = debounce(() => {
       setUI({ autosaveAt: null, autosaveFailed: true });
       if (!warned) {
         warned = true;
-        const msg = (err as Error)?.message ?? 'unknown error';
+        const msg = errorMessage(err);
         toast(`Autosave failed: ${msg}. Export a .lemonit file to keep your work.`, 'error');
       }
     });
@@ -32,5 +35,6 @@ const persist = debounce(() => {
 export function useAutosave() {
   const project = useStore((s) => s.project);
   const assets = useStore((s) => s.assets);
-  useEffect(() => { persist(); }, [project, assets]);
+  const loaded = useStore((s) => s.ui.projectLoaded);
+  useEffect(() => { if (loaded) persist(); }, [project, assets, loaded]);
 }

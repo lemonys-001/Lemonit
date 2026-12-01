@@ -88,6 +88,17 @@ export function needsBake(clip: Clip, track: Track): boolean {
   if (track.kind === 'audio') return false;
   const kf = clip.keyframes;
   if (kf.scale?.length || kf.rotation?.length || kf.opacity?.length) return true;
+  if (kf.tiltX?.length || kf.tiltY?.length) return true;
+  // Perspective / corner pin has no faithful FFmpeg filter equivalent, so bake
+  // it through the same GPU compositor the preview uses. That keeps export
+  // pixel-identical to what the user saw instead of approximating the warp.
+  const p = clip.perspective;
+  if (p) {
+    if (p.tiltX !== 0 || p.tiltY !== 0) return true;
+    const pin = p.pin;
+    if (pin && (pin.tl[0] || pin.tl[1] || pin.tr[0] || pin.tr[1] ||
+                pin.br[0] || pin.br[1] || pin.bl[0] || pin.bl[1])) return true;
+  }
   if (clip.text && ['pop', 'rise', 'typewriter', 'slide'].includes(clip.text.animation)) return true;
   if (clip.blend !== 'normal' && track.kind !== 'video') return true;
   return false;

@@ -1,8 +1,21 @@
 /** Contextual inspector for the selected clip. */
 import { useStore, useSelectedClips } from '../state/store';
-import type { Clip, KeyframeProp, CurvePoint } from '../types';
-import { FONT_OPTIONS, FILTER_PRESETS } from '../lib/defaults';
-import { setSelectedSpeed, reverseSelected, detachAudio, splitAtPlayhead } from '../lib/actions';
+import type { Clip, KeyframeProp, CurvePoint, Ease } from '../types';
+import { FONT_OPTIONS, FILTER_PRESETS, defaultPerspective } from '../lib/defaults';
+import { setSelectedSpeed, reverseSelected, detachAudio, splitAtPlayhead, trimStartToPlayhead, trimEndToPlayhead } from '../lib/actions';
+import type { PerspectiveSettings } from '../types';
+
+const CORNER_LABEL = { tl: 'Top left', tr: 'Top right', br: 'Bottom right', bl: 'Bottom left' } as const;
+
+/** One-tap perspective looks, in the spirit of a traditional NLE. */
+const PERSPECTIVE_PRESETS: { label: string; patch: Partial<PerspectiveSettings> }[] = [
+  { label: 'Flat', patch: { tiltX: 0, tiltY: 0, pin: { tl: [0, 0], tr: [0, 0], br: [0, 0], bl: [0, 0] } } },
+  { label: 'Tilt back', patch: { tiltX: 28, tiltY: 0 } },
+  { label: 'Tilt left', patch: { tiltX: 0, tiltY: -30 } },
+  { label: 'Tilt right', patch: { tiltX: 0, tiltY: 30 } },
+  { label: 'Keystone', patch: { tiltX: 0, tiltY: 0, pin: { tl: [-0.14, 0], tr: [0.14, 0], br: [0, 0], bl: [0, 0] } } },
+  { label: 'Skew', patch: { tiltX: 0, tiltY: 0, pin: { tl: [0.12, -0.06], tr: [0.12, 0.06], br: [-0.12, 0.06], bl: [-0.12, -0.06] } } },
+];
 import { clamp, formatTime } from '../lib/utils';
 import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field } from './ui';
 import { CurvesEditor } from './CurvesEditor';
@@ -20,6 +33,13 @@ export function Inspector() {
   const isVideo = asset?.kind === 'video';
   const update = (patch: Partial<Clip>, history = true) => useStore.getState().updateClip(clip.id, patch, history);
   const updateColor = (patch: Partial<Clip['color']>, history = true) => useStore.getState().updateClipColor(clip.id, patch, history);
+  const updatePersp = (patch: Partial<PerspectiveSettings>, history = true) =>
+    update({ perspective: { ...clip.perspective, ...patch } }, history);
+  const updatePin = (corner: 'tl' | 'tr' | 'br' | 'bl', axis: 0 | 1, v: number) => {
+    const next: [number, number] = [...clip.perspective.pin[corner]] as [number, number];
+    next[axis] = v;
+    updatePersp({ pin: { ...clip.perspective.pin, [corner]: next } }, false);
+  };
 
   return (
     <aside className="inspector">
@@ -58,6 +78,10 @@ export function Inspector() {
                 format={(v) => formatTime(v)} />
             </InspRow>
           )}
+          <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+            <button className="btn sm" onClick={trimStartToPlayhead} title="Trim the clip's start to the playhead">Trim in</button>
+            <button className="btn sm" onClick={trimEndToPlayhead} title="Trim the clip's end to the playhead">Trim out</button>
+          </div>
         </Section>
 
         {/* text */}
@@ -114,6 +138,34 @@ export function Inspector() {
             </>
           )}
         </Section>
+
+        {/* perspective / corner pin */}
+        {!clip.text && (
+          <Section title="Perspective" defaultOpen={false}>
+            <p className="small faint" style={{ margin: '4px 0 8px' }}>
+              Tilt the clip in 3D, or pull its corners out of square. The
+              compositor renders this, so exports match the preview.
+            </p>
+            <InspRow label="Tilt X"><Slider value={clip.perspective.tiltX} min={-60} max={60} step={1} onChange={(v) => updatePersp({ tiltX: v }, false)} format={(v) => `${v}°`} /></InspRow>
+            <InspRow label="Tilt Y"><Slider value={clip.perspective.tiltY} min={-60} max={60} step={1} onChange={(v) => updatePersp({ tiltY: v }, false)} format={(v) => `${v}°`} /></InspRow>
+            <InspRow label="Depth"><Slider value={clip.perspective.distance} min={0.8} max={6} step={0.1} onChange={(v) => updatePersp({ distance: v }, false)} format={(v) => v.toFixed(1)} /></InspRow>
+            <div className="row" style={{ gap: 4, flexWrap: 'wrap', margin: '6px 0' }}>
+              {PERSPECTIVE_PRESETS.map((pr) => (
+                <button key={pr.label} className="chip" onClick={() => updatePersp(pr.patch)}>{pr.label}</button>
+              ))}
+            </div>
+            <div className="small faint" style={{ margin: '8px 0 4px' }}>Corner pin</div>
+            {(['tl', 'tr', 'br', 'bl'] as const).map((corner) => (
+              <InspRow key={corner} label={CORNER_LABEL[corner]}>
+                <Slider value={clip.perspective.pin[corner][0]} min={-0.6} max={0.6}
+                  onChange={(v) => updatePin(corner, 0, v)} format={(v) => `x ${v.toFixed(2)}`} />
+                <Slider value={clip.perspective.pin[corner][1]} min={-0.6} max={0.6}
+                  onChange={(v) => updatePin(corner, 1, v)} format={(v) => `y ${v.toFixed(2)}`} />
+              </InspRow>
+            ))}
+            <button className="btn sm ghost" onClick={() => updatePersp(defaultPerspective())}>Reset perspective</button>
+          </Section>
+        )}
 
         {/* speed */}
         {isMedia && (
@@ -201,6 +253,15 @@ function KeyframeSection({ clip }: { clip: Clip }) {
     { prop: 'rotation', label: 'Rotation', get: () => clip.rotation },
     { prop: 'opacity', label: 'Opacity', get: () => clip.opacity },
     { prop: 'volume', label: 'Volume', get: () => clip.volume },
+    { prop: 'tiltX', label: 'Tilt X', get: () => clip.perspective.tiltX },
+    { prop: 'tiltY', label: 'Tilt Y', get: () => clip.perspective.tiltY },
+  ];
+  const EASES: { v: Ease; label: string }[] = [
+    { v: 'linear', label: 'Linear' },
+    { v: 'easeIn', label: 'Ease in' },
+    { v: 'easeOut', label: 'Ease out' },
+    { v: 'easeInOut', label: 'Ease both' },
+    { v: 'hold', label: 'Hold' },
   ];
   const inClip = time >= clip.start && time <= clip.start + clip.duration;
   return (
@@ -215,6 +276,19 @@ function KeyframeSection({ clip }: { clip: Clip }) {
             <label>{label}</label>
             <div className="control" style={{ justifyContent: 'space-between' }}>
               <span className="small faint mono">{kfs.length} keys</span>
+              {kfs.length > 0 && (
+                /* Easing applies to each key's outgoing segment; the select
+                   edits the first key so the common two-key case is one tap. */
+                <select
+                  className="input kf-ease"
+                  value={kfs[0].ease === 'ease' ? 'easeInOut' : (kfs[0].ease ?? 'linear')}
+                  onChange={(e) => useStore.getState().setKeyframeEase(clip.id, prop, kfs[0].t, e.target.value as Ease)}
+                  aria-label={`${label} easing`}
+                  title="How the first keyframe moves towards the next"
+                >
+                  {EASES.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
+                </select>
+              )}
               <div className="row" style={{ gap: 4 }}>
                 {/* No inline size: the coarse-pointer rule must be able to
                     grow this to a 44px tap target. */}

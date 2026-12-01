@@ -1,7 +1,6 @@
 /** Factory functions & presets for new projects, tracks and clips. */
 import type {
-  Clip, ColorSettings, Project, TextStyle, Track, TrackKind, TransitionType, ExportSettings,
-} from '../types';
+  Clip, ColorSettings, Project, TextStyle, Track, TrackKind, TransitionType, ExportSettings, PerspectiveSettings } from '../types';
 import { uid } from './utils';
 
 export const CLIP_COLORS = ['#5b8cff', '#9d6bff', '#ff6b9d', '#ffb84d', '#4dd0a6', '#4dc3ff', '#ff8a5c'];
@@ -33,6 +32,35 @@ export function defaultText(partial?: Partial<TextStyle>): TextStyle {
   };
 }
 
+export function defaultPerspective(): PerspectiveSettings {
+  return {
+    tiltX: 0, tiltY: 0, distance: 2.5,
+    pin: { tl: [0, 0], tr: [0, 0], br: [0, 0], bl: [0, 0] },
+  };
+}
+
+/**
+ * Fill in fields added after a project was saved. Clips are persisted as plain
+ * JSON, so an older file has no `perspective`; without this the renderer would
+ * read undefined and throw.
+ */
+export function normalizeClip(clip: Clip): Clip {
+  const d = defaultPerspective();
+  const p = (clip as Partial<Clip>).perspective;
+  return {
+    ...clip,
+    perspective: p
+      ? {
+          tiltX: p.tiltX ?? 0, tiltY: p.tiltY ?? 0, distance: p.distance ?? d.distance,
+          pin: {
+            tl: p.pin?.tl ?? [0, 0], tr: p.pin?.tr ?? [0, 0],
+            br: p.pin?.br ?? [0, 0], bl: p.pin?.bl ?? [0, 0],
+          },
+        }
+      : d,
+  };
+}
+
 export function makeClip(trackId: string, partial?: Partial<Clip>): Clip {
   return {
     id: uid('clip'),
@@ -51,6 +79,7 @@ export function makeClip(trackId: string, partial?: Partial<Clip>): Clip {
     opacity: 1,
     blend: 'normal',
     crop: { l: 0, t: 0, r: 0, b: 0 },
+    perspective: defaultPerspective(),
     color: defaultColor(),
     chroma: { enabled: false, color: '#00ff00', similarity: 0.32, smooth: 0.1 },
     mask: { enabled: false, shape: 'rect', x: 0.1, y: 0.1, w: 0.8, h: 0.8, feather: 0.05, invert: false },
@@ -70,7 +99,7 @@ export function makeTrack(kind: TrackKind, name?: string): Track {
   const names: Record<TrackKind, string> = {
     video: 'Video', overlay: 'Overlay', text: 'Text', audio: 'Audio',
   };
-  return { id: uid('trk'), kind, name: name ?? names[kind], muted: false, hidden: false, locked: false, clips: [] };
+  return { id: uid('trk'), kind, name: name ?? names[kind], muted: false, hidden: false, locked: false, solo: false, duck: false, clips: [] };
 }
 
 export function makeProject(name = 'Untitled project'): Project {
@@ -78,7 +107,7 @@ export function makeProject(name = 'Untitled project'): Project {
     id: uid('proj'),
     name,
     version: 1,
-    settings: { width: 1920, height: 1080, fps: 30, background: '#000000' },
+    settings: { width: 1920, height: 1080, fps: 30, background: '#000000', duckDb: -12 },
     tracks: [makeTrack('text', 'Text'), makeTrack('overlay', 'Overlay'), makeTrack('video', 'Video 1'), makeTrack('audio', 'Audio 1')],
     markers: [],
     createdAt: Date.now(),

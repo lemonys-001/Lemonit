@@ -6,7 +6,7 @@
  * you see is what you export.
  */
 import type { Clip, TransitionType } from '../types';
-import { hexToRgb, evalKeyframes, clamp } from '../lib/utils';
+import { hexToRgb, evalKeyframes, clamp, errorMessage } from '../lib/utils';
 import { QUAD_VS, CLIP_FS, BLIT_FS, TRANSITION_FS } from './shaders';
 import { createGL, gpuSummary, compatShader, GPUError } from './gpu';
 import type { CubeLUT } from '../db-lut';
@@ -56,7 +56,7 @@ function compileCompat(gl: WebGL2RenderingContext, type: number, src: string, la
   try {
     return compile(gl, type, src);
   } catch (e) {
-    const first = (e as Error).message;
+    const first = errorMessage(e);
     const alt = compatShader(src);
     if (alt !== src) {
       try {
@@ -248,6 +248,14 @@ export class Renderer {
     return entry.tex;
   }
 
+  private quadMode = 0;   // gl.TRIANGLE_STRIP
+  private quadCount = 4;
+
+  /** Draw whatever setQuad / setWarpQuad last uploaded. */
+  private drawQuad() {
+    this.gl.drawArrays(this.quadMode || this.gl.TRIANGLE_STRIP, 0, this.quadCount);
+  }
+
   private setQuad(cx: number, cy: number, hw: number, hh: number, rotDeg: number, uv: [number, number, number, number], flipH: boolean, flipV: boolean) {
     // cx/cy/hw/hh in clip space; uv = [u0,v0,u1,v1]
     let [u0, v0, u1, v1] = uv;
@@ -269,6 +277,80 @@ export class Renderer {
       data[i * 4 + 3] = v;
     });
     const gl = this.gl;
+    this.quadMode = gl.TRIANGLE_STRIP;
+    this.quadCount = 4;
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  }
+
+  /**
+   * Perspective / corner-pin warp.
+   *
+   * A 4-vertex strip cannot express a perspective transform: the GPU
+   * interpolates UVs affinely per triangle, so a corner-pinned quad shears
+   * instead of foreshortening. Instead we subdivide the quad into a grid whose
+   * vertex positions come from the real 3D projection (tilt) followed by the
+   * corner-pin homography. At 16x16 cells the per-triangle affine error is
+   * below a pixel at project resolutions, and no shader change is needed.
+   */
+  private setWarpQuad(
+    cx: number, cy: number, hw: number, hh: number, rotDeg: number,
+    uv: [number, number, number, number], flipH: boolean, flipV: boolean,
+    tiltXDeg: number, tiltYDeg: number, distance: number,
+    pin: { tl: [number, number]; tr: [number, number]; br: [number, number]; bl: [number, number] },
+  ) {
+    const gl = this.gl;
+    let [u0, v0, u1, v1] = uv;
+    if (flipH) [u0, u1] = [u1, u0];
+    if (flipV) [v0, v1] = [v1, v0];
+
+    const ax = (tiltXDeg * Math.PI) / 180;
+    const ay = (tiltYDeg * Math.PI) / 180;
+    const f = Math.max(0.6, distance);
+    const cosX = Math.cos(ax), sinX = Math.sin(ax);
+    const cosY = Math.cos(ay), sinY = Math.sin(ay);
+    const rot = (-rotDeg * Math.PI) / 180;
+    const cosR = Math.cos(rot), sinR = Math.sin(rot);
+
+    // unit square (s,t) in 0..1 -> warped clip-space position
+    const at = (s: number, t: number): [number, number] => {
+      // 3D tilt about Y then X, then a simple perspective divide.
+      const X = (s * 2 - 1) * hw;
+      const Y = (t * 2 - 1) * hh;
+      const x1 = X * cosY;
+      const z1 = -X * sinY;
+      const y2 = Y * cosX - z1 * sinX;
+      const z2 = Y * sinX + z1 * cosX;
+      const k = f / Math.max(0.15, f + z2);
+      let px = x1 * k;
+      let py = y2 * k;
+      // Corner pin: bilinear blend of the four corner offsets, scaled by the
+      // quad half-size so the values are resolution independent.
+      const wtl = (1 - s) * (1 - t), wtr = s * (1 - t), wbr = s * t, wbl = (1 - s) * t;
+      px += (pin.tl[0] * wtl + pin.tr[0] * wtr + pin.br[0] * wbr + pin.bl[0] * wbl) * hw;
+      py += (pin.tl[1] * wtl + pin.tr[1] * wtr + pin.br[1] * wbr + pin.bl[1] * wbl) * hh;
+      return [cx + px * cosR - py * sinR, cy + px * sinR + py * cosR];
+    };
+
+    const N = 16;
+    const data = new Float32Array(N * N * 6 * 4);
+    let o = 0;
+    const push = (s: number, t: number) => {
+      const [x, y] = at(s, t);
+      data[o++] = x; data[o++] = y;
+      data[o++] = u0 + (u1 - u0) * s;
+      data[o++] = v0 + (v1 - v0) * t;
+    };
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const s0 = i / N, s1 = (i + 1) / N, t0 = j / N, t1 = (j + 1) / N;
+        push(s0, t0); push(s1, t0); push(s0, t1);
+        push(s1, t0); push(s1, t1); push(s0, t1);
+      }
+    }
+    this.quadMode = gl.TRIANGLES;
+    this.quadCount = N * N * 6;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
@@ -403,7 +485,28 @@ export class Renderer {
     const uv: [number, number, number, number] = [
       clip.crop.l, clip.crop.b, 1 - clip.crop.r, 1 - clip.crop.t,
     ];
-    this.setQuad(q.cx, q.cy, q.hw, q.hh, q.rot, uv, clip.flipH, clip.flipV);
+    // Perspective is optional: with no tilt and no pin we keep the cheap
+    // 4-vertex path, so ordinary clips cost exactly what they did before.
+    const uploadQuad = () => {
+      const persp = clip.perspective;
+      const tiltX = evalKeyframes(clip.keyframes.tiltX, item.localTime, persp?.tiltX ?? 0);
+      const tiltY = evalKeyframes(clip.keyframes.tiltY, item.localTime, persp?.tiltY ?? 0);
+      const pin = persp?.pin;
+      const pinned = !!pin && (
+        pin.tl[0] !== 0 || pin.tl[1] !== 0 || pin.tr[0] !== 0 || pin.tr[1] !== 0 ||
+        pin.br[0] !== 0 || pin.br[1] !== 0 || pin.bl[0] !== 0 || pin.bl[1] !== 0
+      );
+      if (tiltX !== 0 || tiltY !== 0 || pinned) {
+        this.setWarpQuad(
+          q.cx, q.cy, q.hw, q.hh, q.rot, uv, clip.flipH, clip.flipV,
+          tiltX, tiltY, persp?.distance ?? 2.5,
+          pin ?? { tl: [0, 0], tr: [0, 0], br: [0, 0], bl: [0, 0] },
+        );
+      } else {
+        this.setQuad(q.cx, q.cy, q.hw, q.hh, q.rot, uv, clip.flipH, clip.flipV);
+      }
+    };
+    uploadQuad();
 
     gl.useProgram(this.clipProg);
     const U = (n: string) => this.u(this.clipProg, n);
@@ -420,11 +523,11 @@ export class Renderer {
       gl.bindTexture(gl.TEXTURE_2D, this.scene.tex);
       gl.uniform1i(this.u(this.blitProg, 'uTex'), 0);
       gl.uniform1f(this.u(this.blitProg, 'uOpacity'), 1);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      this.drawQuad();
       this.bindFBO(fbo);
       gl.useProgram(this.clipProg);
       // re-upload quad (fullQuad overwrote it)
-      this.setQuad(q.cx, q.cy, q.hw, q.hh, q.rot, uv, clip.flipH, clip.flipV);
+      uploadQuad();
     }
 
     if (item.noBlend) { gl.disable(gl.BLEND); }
@@ -482,7 +585,7 @@ export class Renderer {
     gl.uniform4f(U('uMaskRect'), clip.mask.x, 1 - clip.mask.y - clip.mask.h, clip.mask.w, clip.mask.h);
     gl.uniform1f(U('uMaskFeather'), clip.mask.feather);
 
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.drawQuad();
     gl.disable(gl.BLEND);
   }
 
@@ -539,7 +642,7 @@ export class Renderer {
     gl.uniform1i(this.u(this.transProg, 'uB'), 1);
     gl.uniform1i(this.u(this.transProg, 'uType'), TRANSITION_INDEX[type] ?? 0);
     gl.uniform1f(this.u(this.transProg, 'uProgress'), progress);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.drawQuad();
     // composite result onto scene
     this.bindFBO(this.scene);
     gl.enable(gl.BLEND);
@@ -550,7 +653,7 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, this.transOut.tex);
     gl.uniform1i(this.u(this.blitProg, 'uTex'), 0);
     gl.uniform1f(this.u(this.blitProg, 'uOpacity'), 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.drawQuad();
     gl.disable(gl.BLEND);
   }
 
@@ -565,7 +668,7 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, this.scene.tex);
     gl.uniform1i(this.u(this.blitProg, 'uTex'), 0);
     gl.uniform1f(this.u(this.blitProg, 'uOpacity'), 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.drawQuad();
   }
 
   dispose() {

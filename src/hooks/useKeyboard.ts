@@ -2,14 +2,19 @@
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
 import { usePhotoStore } from '../state/photoStore';
-import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll } from '../lib/actions';
-import { projectDuration, downloadBlob } from '../lib/utils';
+import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll,
+  trimStartToPlayhead, trimEndToPlayhead, razorAllTracks, slipSelected,
+  rippleTrimToPlayhead, slideSelected, copySelected, pasteAtPlayhead,
+  gotoMarker, addMarkerAtPlayhead, soloSelectedTrack } from '../lib/actions';
+import { projectDuration, downloadBlob, clamp } from '../lib/utils';
 
 /** Elements that own their own Space/Enter/Arrow behaviour. */
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]';
 
 export function useKeyboard() {
   useEffect(() => {
+    // J/K/L shuttle multiplier; reset whenever the effect re-runs.
+    let shuttle = 0;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
@@ -18,7 +23,7 @@ export function useKeyboard() {
 
       // A dialog owns the keyboard while it is open: its own handler does
       // Escape/Tab, and shortcuts must not fire at the project behind it.
-      if (s.confirm || s.ui.showProjects || s.ui.showOnboarding || s.ui.showShortcuts || s.ui.showModelManager || s.ui.sheet) return;
+      if (s.confirm || s.ui.showProjects || s.ui.showOnboarding || s.ui.showShortcuts || s.ui.showModelManager || s.ui.showGoto || s.ui.sheet) return;
 
       // Never steal activation keys from a focused control — Space on a
       // button must press that button, not toggle playback.
@@ -51,6 +56,9 @@ export function useKeyboard() {
       if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); s.setTab('export'); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (s.selection.length) s.duplicateClips(s.selection); return; }
       if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); return; }
+      if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelected(false); return; }
+      if (mod && e.key.toLowerCase() === 'x') { e.preventDefault(); copySelected(true); return; }
+      if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteAtPlayhead(e.shiftKey); return; }
 
       switch (e.key) {
         case ' ':
@@ -59,7 +67,19 @@ export function useKeyboard() {
           s.setPlaying(!s.playing);
           break;
         case 's': case 'S':
-          if (!mod) { e.preventDefault(); splitAtPlayhead(); }
+          if (mod) break;
+          e.preventDefault();
+          if (e.altKey) soloSelectedTrack();
+          else if (e.shiftKey) razorAllTracks();
+          else splitAtPlayhead();
+          break;
+        // Traditional NLE trim keys: I/O trim to playhead, Shift+S razors
+        // every unlocked track, and ,/. slip the source by one frame.
+        case 'i': case 'I':
+          if (!mod) { e.preventDefault(); trimStartToPlayhead(); }
+          break;
+        case 'o': case 'O':
+          if (!mod) { e.preventDefault(); trimEndToPlayhead(); }
           break;
         case 'Delete': case 'Backspace':
           if (s.selection.length) { e.preventDefault(); s.removeClips(s.selection, e.shiftKey); }
@@ -81,10 +101,31 @@ export function useKeyboard() {
         case 'f': case 'F': void freezeFrameAtPlayhead(); break;
         case 'r': case 'R': if (!mod) reverseSelected(); break;
         case 'm': case 'M': {
+          if (e.shiftKey) { e.preventDefault(); addMarkerAtPlayhead(); break; }
           const sel = s.selection[0];
           if (sel) { const tr = s.project.tracks.find((t) => t.clips.some((c) => c.id === sel)); if (tr) s.toggleTrack(tr.id, 'muted'); }
           break;
         }
+        // Slip: move the source window without moving the clip on the timeline.
+        case ',': if (!mod) { e.preventDefault(); if (e.altKey) slideSelected(-(e.shiftKey ? 1 : 1 / fps)); else slipSelected(-(e.shiftKey ? 1 : 1 / fps)); } break;
+        case '.': if (!mod) { e.preventDefault(); if (e.altKey) slideSelected(e.shiftKey ? 1 : 1 / fps); else slipSelected(e.shiftKey ? 1 : 1 / fps); } break;
+        // J/K/L shuttle. Repeat J or L to step the speed up; K stops.
+        case 'j': case 'J': case 'k': case 'K': case 'l': case 'L': {
+          if (mod || e.altKey) break;
+          e.preventDefault();
+          const key = e.key.toLowerCase();
+          if (key === 'k') { s.setPlaying(false); shuttle = 0; break; }
+          const dir = key === 'l' ? 1 : -1;
+          shuttle = shuttle === 0 || Math.sign(shuttle) !== dir ? dir : clamp(shuttle + dir, -8, 8);
+          s.setShuttle(shuttle);
+          break;
+        }
+        case 'g': case 'G': if (!mod) { e.preventDefault(); s.setUI({ showGoto: true }); } break;
+        case 'q': case 'Q': if (!mod) { e.preventDefault(); rippleTrimToPlayhead('start'); } break;
+        case 'w': case 'W': if (!mod) { e.preventDefault(); rippleTrimToPlayhead('end'); } break;
+        // Markers: Shift+M toggles one at the playhead, [ / ] jump between them.
+        case '[': if (!mod) { e.preventDefault(); gotoMarker(-1); } break;
+        case ']': if (!mod) { e.preventDefault(); gotoMarker(1); } break;
         case '?': s.setUI({ showShortcuts: true }); break;
         case 'Escape':
           s.select([]);

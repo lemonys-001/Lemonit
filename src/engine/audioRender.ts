@@ -5,7 +5,8 @@
  * FFmpeg or the WebCodecs AudioEncoder. If the browser cannot decode a
  * source file, the exporter falls back to an FFmpeg-side audio graph.
  */
-import type { Asset, Clip, Project } from '../types';
+import { isAudible, duckRegions, duckGainAt, type Region } from '../lib/mix';
+import type { Asset, Clip, Project, Track } from '../types';
 import { getMediaBlob } from './media';
 import { clamp, evalKeyframes, projectDuration } from '../lib/utils';
 
@@ -62,14 +63,14 @@ export async function renderTimelineAudio(
   duration: number,
   onProgress?: (p: number) => void
 ): Promise<AudioRenderResult | null> {
-  const clips: { clip: Clip; asset: Asset }[] = [];
+  const clips: { clip: Clip; asset: Asset; track: Track }[] = [];
   for (const track of project.tracks) {
-    if (track.muted || track.kind === 'text') continue;
+    if (!isAudible(track, project.tracks)) continue;
     for (const clip of track.clips) {
       const asset = clip.assetId ? assets[clip.assetId] : null;
       if (!asset || !asset.hasAudio || asset.kind === 'image') continue;
       if (clip.start + clip.duration <= rangeStart || clip.start >= rangeStart + duration) continue;
-      clips.push({ clip, asset });
+      clips.push({ clip, asset, track });
     }
   }
   if (!clips.length) return null;
@@ -77,7 +78,10 @@ export async function renderTimelineAudio(
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(duration * SAMPLE_RATE)), SAMPLE_RATE);
   try {
     let done = 0;
-    for (const { clip, asset } of clips) {
+    // Ducking is computed once per ducked track from the other tracks' spans.
+    const duckDb = project.settings.duckDb ?? -12;
+    const duckCache = new Map<string, Region[]>();
+    for (const { clip, asset, track } of clips) {
       const decoded = await decodeAsset(asset.id, ctx);
       let buffer = decoded;
       if (clip.reversed) buffer = reversedCopy(decoded, ctx);
@@ -101,13 +105,20 @@ export async function renderTimelineAudio(
       const playDur = Math.min(clip.duration - offsetInClip, duration - start);
       if (playDur <= 0) continue;
 
-      // volume automation sampled at 20 Hz (covers keyframes + fades)
-      const step = 0.05;
-      gain.gain.setValueAtTime(volumeAt(clip, offsetInClip), start);
-      for (let lt = offsetInClip; lt <= offsetInClip + playDur; lt += step) {
-        gain.gain.linearRampToValueAtTime(volumeAt(clip, lt), start + (lt - offsetInClip));
+      // volume automation sampled at 20 Hz (keyframes + fades + ducking)
+      let regions: Region[] = [];
+      if (track.duck) {
+        if (!duckCache.has(track.id)) duckCache.set(track.id, duckRegions(project.tracks, track.id));
+        regions = duckCache.get(track.id)!;
       }
-      gain.gain.linearRampToValueAtTime(volumeAt(clip, offsetInClip + playDur), start + playDur);
+      const volAt = (lt: number) =>
+        volumeAt(clip, lt) * (track.duck ? duckGainAt(regions, clip.start + lt, duckDb) : 1);
+      const step = 0.05;
+      gain.gain.setValueAtTime(volAt(offsetInClip), start);
+      for (let lt = offsetInClip; lt <= offsetInClip + playDur; lt += step) {
+        gain.gain.linearRampToValueAtTime(volAt(lt), start + (lt - offsetInClip));
+      }
+      gain.gain.linearRampToValueAtTime(volAt(offsetInClip + playDur), start + playDur);
 
       const sourceOffset = clip.reversed
         ? Math.max(0, buffer.duration - clip.in) + offsetInClip * clip.speed

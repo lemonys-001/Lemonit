@@ -9,7 +9,7 @@ import { photoOutputSize } from '../../photo/edit';
 import { exportPhotoBlob, loadPhotoImage } from '../../engine/photoRender';
 import { autoEnhanceColor, removePhotoBackground } from '../../ai/photoAI';
 import { getMediaURL } from '../../engine/media';
-import { downloadBlob } from '../../lib/utils';
+import { downloadBlob, errorMessage } from '../../lib/utils';
 import { Slider, InspRow, Segmented, ColorField, EmptyHint } from '../ui';
 import { PhotoCurves } from './PhotoCurves';
 import {
@@ -184,7 +184,7 @@ function useAutoEnhance() {
       patchColor(color);
       useStore.getState().updateToast(toast, { text: 'Auto enhance applied', kind: 'success', progress: 1 });
     } catch (e) {
-      useStore.getState().updateToast(toast, { text: `Auto enhance failed: ${(e as Error).message}`, kind: 'error' });
+      useStore.getState().updateToast(toast, { text: `Auto enhance failed: ${errorMessage(e)}`, kind: 'error' });
     }
     setTimeout(() => useStore.getState().dismissToast(toast), 2500);
   };
@@ -221,7 +221,7 @@ function AITool() {
       useStore.getState().updateToast(toast, { text: 'Background removed — new cutout added', kind: 'success', progress: 1 });
     } catch (e) {
       const aborted = (e as Error).name === 'AbortError' || controller.signal.aborted;
-      useStore.getState().updateToast(toast, { text: aborted ? 'Background removal cancelled' : `Failed: ${(e as Error).message}`, kind: aborted ? 'info' : 'error' });
+      useStore.getState().updateToast(toast, { text: aborted ? 'Background removal cancelled' : `Failed: ${errorMessage(e)}`, kind: aborted ? 'info' : 'error' });
     } finally {
       controller.signal.removeEventListener('abort', onAbort);
       setBusy(null);
@@ -273,7 +273,7 @@ function ExportTool() {
       downloadBlob(blob, `${meta.name.replace(/\.[^.]+$/, '')}-lemonit.${ext}`);
       useStore.getState().updateToast(toast, { text: 'Photo exported', kind: 'success', progress: 1 });
     } catch (e) {
-      useStore.getState().updateToast(toast, { text: `Export failed: ${(e as Error).message}`, kind: 'error' });
+      useStore.getState().updateToast(toast, { text: `Export failed: ${errorMessage(e)}`, kind: 'error' });
     } finally {
       setExporting(false);
       setTimeout(() => useStore.getState().dismissToast(toast), 2500);

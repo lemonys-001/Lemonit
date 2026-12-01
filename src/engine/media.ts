@@ -5,7 +5,7 @@
  * elements (fast, no wasm needed); waveforms are decoded once and cached.
  */
 import type { Asset, AssetKind } from '../types';
-import { uid, clamp } from '../lib/utils';
+import { uid, clamp, errorMessage } from '../lib/utils';
 import { putMedia, getMedia, putPeaks, getPeaks, deleteMedia } from '../db';
 import { useStore } from '../state/store';
 
@@ -266,7 +266,7 @@ export async function importFiles(files: File[] | FileList): Promise<ImportResul
     } catch (e) {
       await deleteMedia(id);
       revokeAsset(id);
-      errors.push(`${file.name}: ${(e as Error).message}`);
+      errors.push(`${file.name}: ${errorMessage(e)}`);
     }
   }
   if (errors.length) toast(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : ''), 'error');
@@ -310,7 +310,7 @@ export async function createProxy(asset: Asset): Promise<Asset | null> {
     setTimeout(() => useStore.getState().dismissToast(toastId), 3000);
     return proxy;
   } catch (e) {
-    useStore.getState().updateToast(toastId, { text: `Proxy failed: ${(e as Error).message}`, kind: 'error' });
+    useStore.getState().updateToast(toastId, { text: `Proxy failed: ${errorMessage(e)}`, kind: 'error' });
     setTimeout(() => useStore.getState().dismissToast(toastId), 4000);
     return null;
   }

@@ -1,3 +1,4 @@
+import { errorMessage } from '../lib/utils';
 /**
  * WebGL2 context creation and diagnostics.
  *
@@ -88,7 +89,7 @@ export function gpuProbe(): string {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return `WebGL2 works on a test canvas ${info ? `· ${info}` : ''}`;
   } catch (e) {
-    return `Probe failed: ${(e as Error).message}`;
+    return `Probe failed: ${errorMessage(e)}`;
   }
 }
 

@@ -4,7 +4,7 @@ import { useStore } from '../state/store';
 import { AI_MODELS, getVariant, setVariant, modelCacheUsage, deleteModelCache } from '../ai/models';
 import { aiClient } from '../ai/aiClient';
 import { storageEstimate, requestPersistence } from '../db';
-import { formatBytes } from '../lib/utils';
+import { formatBytes, errorMessage } from '../lib/utils';
 import { Modal, ProgressBar } from './ui';
 import { IconChip, IconDownload, IconTrash, IconCheck } from './Icons';
 
@@ -40,7 +40,7 @@ export function ModelManager() {
       useStore.getState().toast('Model ready — works offline now', 'success');
       await refresh();
     } catch (e) {
-      useStore.getState().toast(`Download failed: ${(e as Error).message}`, 'error');
+      useStore.getState().toast(`Download failed: ${errorMessage(e)}`, 'error');
     } finally {
       setBusy(null);
     }

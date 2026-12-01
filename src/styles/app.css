@@ -289,23 +289,67 @@ button { cursor: pointer; }
 :root[data-theme='light'] .clip.audio { background: #dff0e6; }
 :root[data-theme='light'] .clip.text { background: #f6ecd2; }
 .clip .waveform { position: absolute; inset: 0; z-index: 1; }
-.clip .trim-handle { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 5; display: flex; align-items: center; justify-content: center; }
+/* Fine pointers get a 24px hit area (the visible grip stays 3px). 9px was
+   almost impossible to grab with a mouse; coarse pointers keep the 44px floor
+   below. max-width keeps a short clip's body draggable. */
+.clip .trim-handle { position: absolute; top: 0; bottom: 0; width: 24px; max-width: 34%; cursor: ew-resize; z-index: 5; display: flex; align-items: center; justify-content: center; }
 .clip .trim-handle::after { content: ''; width: 3px; height: 16px; border-radius: 2px; background: var(--text-faint); }
 .clip .trim-handle.left { left: 0; }
 .clip .trim-handle.right { right: 0; }
 .clip .trim-handle:hover::after { background: var(--accent); }
 .clip .transition-badge { position: absolute; right: 2px; top: 2px; z-index: 6; width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); }
+/* Drop indicator: where the pointer is asking to put the clip, and whether
+   that range is free. The clip itself stops against its neighbour. */
+.drop-ghost { position: absolute; top: 2px; bottom: 2px; border: 2px dashed var(--info); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--info) 14%, transparent); z-index: 13; pointer-events: none; }
+.drop-ghost.blocked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.drop-ghost.overwrite { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, transparent); border-style: solid; }
+.drop-ghost .dg-hint { position: absolute; top: -18px; left: 0; white-space: nowrap; font-size: var(--fs-sm); padding: 1px var(--sp-1); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+
+/* Transition handle on the clip's trailing edge — the transition picker used
+   to live only in the Effects tab, so nobody found it. */
+.clip .trans-handle { position: absolute; right: 26px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--surface-2); color: var(--text-faint); font-size: var(--fs-sm); line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity .12s; z-index: 7; }
+.clip:hover .trans-handle, .clip.selected .trans-handle, .clip .trans-handle.set, .clip .trans-handle:focus-visible { opacity: 1; }
+.clip .trans-handle.set { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.clip .trans-handle:hover { border-color: var(--accent); color: var(--accent); }
+.trans-menu { position: absolute; top: 100%; right: 0; margin-top: var(--sp-1); z-index: 40; min-width: 150px; max-height: 240px; overflow-y: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: var(--sp-1); }
+.trans-menu .ctx-item.active { color: var(--accent); }
+
 .clip .kf-diamond { position: absolute; bottom: 2px; width: 7px; height: 7px; background: var(--accent); transform: rotate(45deg); z-index: 6; border-radius: 1px; }
 
 .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); z-index: 15; pointer-events: none; }
 .playhead::before { content: ''; position: absolute; top: 0; left: -6px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--accent); }
 .playhead-handle { position: absolute; top: 0; width: 14px; height: 26px; left: -7px; cursor: ew-resize; pointer-events: auto; z-index: 16; }
+/* Marker flags on the ruler */
+.marker-flag { position: absolute; top: 0; width: 12px; height: 14px; margin-left: -6px; padding: 0; border: none; background: var(--lime); clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%); cursor: pointer; z-index: 17; }
+.marker-flag:hover { background: var(--accent); }
+.marker-flag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* Rubber-band selection */
+.tracks { position: relative; }
+.marquee { position: absolute; border: 1px solid var(--info); background: color-mix(in srgb, var(--info) 18%, transparent); z-index: 18; pointer-events: none; }
+
 .snap-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--lime); z-index: 14; pointer-events: none; }
 .drop-indicator { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--info); z-index: 14; pointer-events: none; }
 /* Anchored to .timeline-scroll (the visible viewport), not .timeline-inner
    (>=800px wide). padding-left keeps the text centred in the lane area rather
    than under the sticky track heads. */
+/* Keyframe easing select sits inline in a narrow inspector row. */
+/* Export pre-flight notes */
+.export-notes { border-left: 2px solid var(--accent); padding-left: var(--sp-3); }
+.export-note { margin: 0 0 var(--sp-1); color: var(--text-dim); }
+.export-note:last-child { margin-bottom: 0; }
+
+/* Track mix rows in the Audio tab */
+.mix-row { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.mix-row .mix-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); color: var(--text-dim); }
+.mix-row .chip { min-width: 32px; padding: var(--sp-1) var(--sp-2); }
+.mix-row .mix-off { flex-shrink: 0; }
+
+.kf-ease { width: auto; min-width: 84px; padding: 2px var(--sp-1); font-size: var(--fs-sm); }
+
 .timeline-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 var(--sp-3) 0 calc(var(--track-head-w) + var(--sp-3)); color: var(--text-faint); font-size: var(--fs-md); pointer-events: none; text-align: center; }
+.timeline-empty .te-copy { display: block; max-width: 34ch; text-wrap: balance; }
+.nowrap { white-space: nowrap; }
 
 /* ---------- bottom toolbar ---------- */
 .toolbar {
@@ -417,6 +461,18 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 /* Named .modal-overlay, not .overlay: timeline tracks and clips get a bare
    kind class (`track overlay`, `clip overlay`), so a generic .overlay rule made
    the Overlay track paint as a full-screen blurred backdrop over the whole app. */
+/* Render-crash fallback. Must be readable on its own: it renders when the rest
+   of the tree is gone. */
+.crash-screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); background: var(--bg); overflow: auto; }
+.crash-card { max-width: 460px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.crash-card svg { width: 32px; height: 32px; }
+.crash-card h1 { font-size: var(--fs-lg); font-weight: var(--fw-strong); }
+.crash-card p { color: var(--text-dim); font-size: var(--fs-md); line-height: 1.55; }
+.crash-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; }
+.crash-details { width: 100%; text-align: left; font-size: var(--fs-sm); color: var(--text-faint); }
+.crash-details summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
+.crash-details code, .crash-details pre { display: block; margin-top: var(--sp-2); padding: var(--sp-2); background: var(--surface-2); border-radius: 6px; word-break: break-word; white-space: pre-wrap; font-size: var(--fs-sm); }
+
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 100; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); animation: fade 0.18s var(--ease); }
 .modal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); width: 100%; max-width: 560px; max-height: 86dvh; display: flex; flex-direction: column; animation: pop 0.2s var(--ease); }
 .modal.wide { max-width: 760px; }
@@ -637,8 +693,14 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
   box-shadow: var(--shadow); max-width: 94vw; animation: pop 0.2s var(--ease); font-size: var(--fs-md);
 }
 .update-banner .ub-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.update-chip {
+/* The wrap owns the fixed position so the chip and its hide button sit together. */
+.update-chip-wrap {
   position: fixed; left: 12px; bottom: calc(var(--toolbar-h) + 12px + env(safe-area-inset-bottom)); z-index: 120;
+  display: flex; align-items: center; gap: var(--sp-1);
+}
+.update-chip-hide { width: 28px; height: 28px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 50%; opacity: 0.85; }
+.update-chip-hide:hover { opacity: 1; border-color: var(--accent); }
+.update-chip {
   display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-strong);
   background: var(--surface-2); color: var(--text-dim); border: 1px solid var(--border); border-radius: 20px;
   cursor: pointer; box-shadow: var(--shadow-sm); opacity: 0.85;
@@ -669,6 +731,7 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
    (toggle, trim handle); the hit area grows via a pseudo-element.
    ============================================================ */
 @media (pointer: coarse) {
+  .update-chip { min-height: var(--tap); }
   .btn { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .btn.sm { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .icon-btn { width: var(--tap); height: var(--tap); }
