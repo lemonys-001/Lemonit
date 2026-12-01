@@ -52,6 +52,7 @@ export function useKeyboard() {
         return;
       }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); s.redo(); return; }
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); s.setUI({ showPalette: !s.ui.showPalette }); return; }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void import('../engine/projectIO').then((m) => m.exportProjectFile(true).then((b) => downloadBlob(b, `${s.project.name}.lemonit`))); return; }
       if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); s.setTab('export'); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (s.selection.length) s.duplicateClips(s.selection); return; }

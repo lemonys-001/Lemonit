@@ -18,6 +18,7 @@
     "test:grade": "node scripts/test-grade.mjs",
     "test:sync": "node scripts/test-sync.mjs",
     "test:local": "node scripts/test-local.mjs",
+    "test:queue": "node scripts/test-queue.mjs",
     "test:serve": "node scripts/test-serve.mjs",
     "test:photo": "node scripts/test-photo.mjs",
     "test:update": "node scripts/test-update.mjs",

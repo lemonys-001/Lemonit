@@ -8,6 +8,8 @@ import { downloadBlob, projectDuration, formatBytes, errorMessage } from '../../
 import type { ExportSettings } from '../../types';
 import { IconExport, IconDownload, IconChip } from '../Icons';
 import { Field, Segmented, Slider } from '../ui';
+import { renderQueue } from '../../lib/renderQueue';
+import { RenderQueuePanel } from '../RenderQueuePanel';
 
 export function ExportPanel() {
   const project = useStore((s) => s.project);
@@ -182,12 +184,25 @@ export function ExportPanel() {
         </button>
       )}
 
+      {!exporting && duration > 0 && (
+        <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => {
+          renderQueue.enqueue({
+            name: `${project.name} · ${settings.format.toUpperCase()}`,
+            project, assets, settings, rangeStart: range.start, duration: range.duration,
+          });
+          useStore.getState().toast('Added to the render queue', 'success');
+        }}>
+          Add to render queue
+        </button>
+      )}
+
       {lastResult && !exporting && (
         <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => downloadBlob(lastResult.blob, lastResult.filename)}>
           <IconDownload style={{ width: 15, height: 15 }} /> Download again · {formatBytes(lastResult.blob.size)}
         </button>
       )}
       <p className="small faint" style={{ marginTop: 10 }}>No watermark. No upload. Everything is rendered on this device.</p>
+      <RenderQueuePanel />
     </div>
   );
 }

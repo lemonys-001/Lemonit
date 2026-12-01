@@ -83,3 +83,4 @@ export const IconBrush = (p: P) => <svg {...base(p)}><path d="M4 20c2.5.5 4.5-.5
 export const IconHome = (p: P) => <svg {...base(p)}><path d="M4 11l8-7 8 7" /><path d="M6 10v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9" /><path d="M10 20v-6h4v6" /></svg>;
 export const IconArrowUp = (p: P) => <svg {...base(p)}><path d="M12 19V5M6 11l6-6 6 6" /></svg>;
 export const IconArrowDown = (p: P) => <svg {...base(p)}><path d="M12 5v14M6 13l6 6 6-6" /></svg>;
+export const IconSearch = (p: P) => <svg {...base(p)}><circle cx="11" cy="11" r="7" /><path d="M20 20l-4.3-4.3" /></svg>;

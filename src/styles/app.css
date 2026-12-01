@@ -800,6 +800,58 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 .local-presets { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
 .local-head { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
+/* ---- Command palette ---- */
+.palette-scrim {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 12vh var(--sp-3) var(--sp-3);
+}
+.palette {
+  width: min(560px, 100%);
+  max-height: 70vh;
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg, 0 18px 48px rgba(0, 0, 0, 0.5));
+  overflow: hidden;
+}
+.palette-search { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border-soft); }
+.palette-search svg { width: 16px; height: 16px; color: var(--text-dim); flex: none; }
+.palette-input { flex: 1 1 auto; min-width: 0; background: none; border: none; outline: none; color: var(--text); font-size: var(--fs-md); font-family: inherit; }
+.palette-esc, .palette-key {
+  font-family: inherit; font-size: var(--fs-sm); color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: var(--radius-xs);
+  padding: 1px var(--sp-1); background: var(--surface-2); flex: none;
+}
+.palette-list { overflow-y: auto; padding: var(--sp-1); }
+.palette-cat { font-size: var(--fs-sm); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
+.palette-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  width: 100%; text-align: left; background: none; border: none; cursor: pointer;
+  color: var(--text); font-family: inherit; font-size: var(--fs-md);
+  padding: var(--sp-2); border-radius: var(--radius-sm);
+}
+.palette-item.active { background: var(--surface-3); }
+.palette-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-empty { padding: var(--sp-3); text-align: center; }
+.palette-foot { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border-soft); }
+
+/* ---- Render queue ---- */
+.queue-list { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+.queue-job { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--sp-2); background: var(--surface-2); }
+.queue-job.running { border-color: var(--accent); }
+.queue-job.failed { border-color: var(--danger); }
+.queue-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.queue-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); }
+.queue-status { font-size: var(--fs-sm); color: var(--text-dim); text-transform: capitalize; flex: none; }
+.queue-status.running { color: var(--accent); }
+.queue-status.failed { color: var(--danger); }
+.queue-meta { margin-top: 2px; }
+.queue-error { color: var(--danger); margin-top: var(--sp-1); word-break: break-word; }
+.queue-actions { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); flex-wrap: wrap; }
+
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr) !important; }
   .dock, .main > .inspector, .resizer-v { display: none; }
@@ -986,6 +1038,8 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
   .stage-tools .icon-btn { width: var(--tap); height: var(--tap); }
   .recent-del { width: var(--tap); height: var(--tap); }
   .update-chip { min-height: var(--tap); }
+  /* Palette rows are buttons, not .btn — they need the floor too. */
+  .palette-item { min-height: var(--tap); }
   .btn { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .btn.sm { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .icon-btn { width: var(--tap); height: var(--tap); }

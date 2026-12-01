@@ -47,6 +47,7 @@ export interface UIState {
   gpuRemount: number;
   /** Go-to-time dialog (G). */
   showGoto: boolean;
+  showPalette: boolean;
   /** Home screen vs the editor. The app opens on Home until a project is chosen. */
   screen: 'home' | 'editor';
   /** What the on-canvas overlay is manipulating. */
@@ -202,6 +203,7 @@ export const useStore = create<Store>((set, get) => ({
     gpuError: null,
     gpuRemount: 0,
     showGoto: false,
+    showPalette: false,
     // Remember where the user left off: a returning editor session reopen
     // straight into the timeline, a first run lands on Home.
     screen: (() => {

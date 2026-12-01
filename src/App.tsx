@@ -15,6 +15,9 @@ import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
 import { MoreMenu } from './components/MoreMenu';
 import { GotoDialog } from './components/GotoDialog';
+import { CommandPalette } from './components/CommandPalette';
+import { installCommands } from './lib/commandDefs';
+import { installScriptingApi } from './lib/scripting';
 import { isNativeApp } from './lib/appUpdate';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
@@ -43,6 +46,9 @@ export default function App() {
   const loadedRef = useRef(false);
 
   useKeyboard();
+
+  // One registry for the palette, the keyboard help and the scripting API.
+  useEffect(() => { installCommands(); installScriptingApi(); }, []);
   useAutosave();
 
   // theme
@@ -177,6 +183,7 @@ export default function App() {
       <ContextMenu />
       <ConfirmDialog />
       <GotoDialog />
+      <CommandPalette />
       <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}
