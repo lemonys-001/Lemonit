@@ -1,7 +1,8 @@
 /** Contextual inspector for the selected clip. */
 import { useStore, useSelectedClips } from '../state/store';
 import type { Clip, KeyframeProp, CurvePoint, Ease } from '../types';
-import { FONT_OPTIONS, FILTER_PRESETS, defaultPerspective } from '../lib/defaults';
+import { FILTER_PRESETS, defaultPerspective } from '../lib/defaults';
+import { fontChoices } from '../lib/fonts';
 import { setSelectedSpeed, reverseSelected, detachAudio, splitAtPlayhead, trimStartToPlayhead, trimEndToPlayhead } from '../lib/actions';
 import type { PerspectiveSettings } from '../types';
 
@@ -97,7 +98,7 @@ export function Inspector() {
             </Field>
             <InspRow label="Font">
               <select className="input" value={clip.text.font} onChange={(e) => update({ text: { ...clip.text!, font: e.target.value } })}>
-                {FONT_OPTIONS.map((f) => <option key={f} value={f}>{f}</option>)}
+                {fontChoices().map((f) => <option key={f.family} value={f.family}>{f.family}{f.imported ? ' (imported)' : ''}</option>)}
               </select>
             </InspRow>
             <InspRow label="Size"><Slider value={clip.text.size} min={0.02} max={0.3} onChange={(v) => update({ text: { ...clip.text!, size: v } }, false)} format={(v) => `${Math.round(v * 100)}`} /></InspRow>

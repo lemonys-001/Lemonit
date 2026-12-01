@@ -4,6 +4,7 @@
  * for the lifetime of the session. Probing uses native <video>/<audio>/<img>
  * elements (fast, no wasm needed); waveforms are decoded once and cached.
  */
+import { classifyFile } from '../lib/formats';
 import type { Asset, AssetKind } from '../types';
 import { uid, clamp, errorMessage } from '../lib/utils';
 import { putMedia, getMedia, putPeaks, getPeaks, deleteMedia } from '../db';
@@ -41,12 +42,15 @@ export function revokeAsset(assetId: string) {
   blobCache.delete(assetId);
 }
 
+/**
+ * Classify through the shared format registry, so the picker's accept list and
+ * the importer can never disagree about what is supported.
+ */
 function kindOfFile(file: File): AssetKind | null {
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  if (file.type.startsWith('video/') || ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', 'mts', '3gp'].includes(ext)) return 'video';
-  if (file.type.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba'].includes(ext)) return 'audio';
-  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(ext)) return 'image';
-  if (ext === 'cube') return 'lut';
+  const spec = classifyFile(file.name, file.type);
+  if (!spec) return null;
+  if (spec.group === 'lut') return 'lut';
+  if (spec.group === 'video' || spec.group === 'audio' || spec.group === 'image') return spec.group;
   return null;
 }
 
@@ -219,38 +223,69 @@ export function parseCube(text: string): { size: number; data: Float32Array; tit
   return { size, data, title };
 }
 
-export interface ImportResult { added: Asset[]; errors: string[] }
+export interface ImportResult { added: Asset[]; errors: string[]; notes: string[] }
 
 /** Import one or more files into the project library. */
 export async function importFiles(files: File[] | FileList): Promise<ImportResult> {
   const { addAsset, toast } = useStore.getState();
   const added: Asset[] = [];
   const errors: string[] = [];
+  const notes: string[] = [];
   for (const file of Array.from(files)) {
+    const spec = classifyFile(file.name, file.type);
     const kind = kindOfFile(file);
-    if (!kind) { errors.push(`${file.name}: unsupported file type`); continue; }
+    if (!kind || !spec) {
+      errors.push(`${file.name}: unsupported file type. See Help → Supported formats for the full list.`);
+      continue;
+    }
     const id = uid('asset');
     try {
-      await putMedia(id, file);
+      // Formats the browser cannot read are decoded first (RAW preview, PSD
+      // composite, HEIC, SVG, Lottie, MKV/AVI/ProRes…). The note travels with
+      // the asset so the user always knows what they are actually editing.
+      let stored: Blob = file;
+      let storedName = file.name;
+      let storedMime = file.type || 'application/octet-stream';
+      let effectiveKind: AssetKind = kind;
+      let origin: Asset['origin'];
+      let decodedDims: { width: number; height: number; duration: number; fps: number; hasAudio: boolean } | null = null;
+      const { decodeIfNeeded } = await import('./mediaDecode');
+      const decoded = await decodeIfNeeded(file, spec, (p) => {
+        if (p > 0 && p < 1) useStore.getState().setBusy({ label: `Decoding ${file.name}`, progress: p });
+      });
+      useStore.getState().setBusy(null);
+      if (decoded) {
+        stored = decoded.blob;
+        storedName = decoded.name;
+        storedMime = decoded.mime;
+        effectiveKind = decoded.kind;
+        origin = { format: spec.ext, label: spec.label, note: decoded.note };
+        decodedDims = { width: decoded.width, height: decoded.height, duration: decoded.duration, fps: decoded.fps, hasAudio: decoded.hasAudio };
+        notes.push(`${file.name}: ${decoded.note}`);
+      }
+      await putMedia(id, stored);
       const url = await getMediaURL(id);
       let asset: Asset = {
-        id, name: file.name, kind, mime: file.type || 'application/octet-stream',
-        size: file.size, duration: 0, width: 0, height: 0, fps: 30,
-        hasAudio: kind !== 'image' && kind !== 'lut', thumb: null, proxyOf: null, createdAt: Date.now(),
+        id, name: storedName, kind: effectiveKind, mime: storedMime,
+        size: stored.size, duration: decodedDims?.duration ?? 0,
+        width: decodedDims?.width ?? 0, height: decodedDims?.height ?? 0,
+        fps: decodedDims?.fps || 30,
+        hasAudio: decodedDims ? decodedDims.hasAudio : (effectiveKind !== 'image' && effectiveKind !== 'lut'),
+        thumb: null, proxyOf: null, createdAt: Date.now(), origin,
       };
-      if (kind === 'video') {
+      if (effectiveKind === 'video') {
         const meta = await probeVideo(url);
-        asset = { ...asset, ...meta };
+        asset = { ...asset, ...meta, ...(decodedDims ? { duration: decodedDims.duration || meta.duration } : {}) };
         try {
           const { thumb } = await grabVideoFrame(url, Math.min(1, meta.duration * 0.1));
           asset.thumb = thumb;
         } catch { /* thumbnail is optional */ }
-      } else if (kind === 'audio') {
+      } else if (effectiveKind === 'audio') {
         asset.duration = await probeAudio(url);
-      } else if (kind === 'image') {
+      } else if (effectiveKind === 'image') {
         const meta = await probeImage(url);
         asset = { ...asset, width: meta.width, height: meta.height, thumb: meta.thumb };
-      } else if (kind === 'lut') {
+      } else if (effectiveKind === 'lut') {
         const text = await file.text();
         const cube = parseCube(text);
         if (!cube) throw new Error('Invalid .cube LUT file');
@@ -262,7 +297,7 @@ export async function importFiles(files: File[] | FileList): Promise<ImportResul
       addAsset(asset);
       added.push(asset);
       // Waveform in the background (don't block import).
-      if (kind === 'audio' || kind === 'video') void ensureWaveform(asset);
+      if (effectiveKind === 'audio' || effectiveKind === 'video') void ensureWaveform(asset);
     } catch (e) {
       await deleteMedia(id);
       revokeAsset(id);
@@ -270,7 +305,10 @@ export async function importFiles(files: File[] | FileList): Promise<ImportResul
     }
   }
   if (errors.length) toast(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : ''), 'error');
-  return { added, errors };
+  // Conversion notes are information, not errors: show the first one so the
+  // user knows a RAW is a preview or a Lottie lost its expressions.
+  else if (notes.length) toast(notes[0] + (notes.length > 1 ? ` (+${notes.length - 1} more)` : ''), 'info', 9000);
+  return { added, errors, notes };
 }
 
 /** Create a lightweight editing proxy (640px) for a large video. */

@@ -15,6 +15,7 @@
  *    FFmpeg-side atrim/atempo/amix graph.
  */
 import { isAudible, duckRegions, duckVolumeExpr } from '../lib/mix';
+import type { ExportFormatId } from '../lib/formats';
 import type { Asset, Clip, Project, Track } from '../types';
 import { clamp, round, projectDuration } from '../lib/utils';
 import { displaySize, needsBake, isRasterOverlay } from './composite';
@@ -35,7 +36,7 @@ export interface GraphOptions {
   fps: number;
   rangeStart: number;
   duration: number;
-  format: 'mp4' | 'webm' | 'gif' | 'mp3';
+  format: ExportFormatId;
   bitrateMbps: number;
   quality: 'low' | 'medium' | 'high';
   audioMode: 'wav' | 'fallback' | 'none';
@@ -385,7 +386,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
 
   let acc: string | null = null;
   let accDur = 0;
-  const needVideo = format !== 'mp3';
+  const needVideo = !AUDIO_ONLY.has(format);
 
   if (needVideo) {
     const baseTrack = videoTracks[0] ?? null;
@@ -559,7 +560,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
 
   // ---- audio ----
   let audioMap: string[] = [];
-  if (format !== 'gif') {
+  if (format !== 'gif' && !AUDIO_ONLY.has(format)) {
     if (opts.audioMode === 'wav') {
       const idx = inputs.length;
       inputs.push({ name: 'mix.wav', args: ['-i', 'mix.wav'], kind: 'audio' });
@@ -607,13 +608,21 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
   // ---- output args ----
   const outputArgs: string[] = [];
   const crf = quality === 'high' ? 19 : quality === 'medium' ? 23 : 28;
-  if (format === 'mp4') {
+  // AV1 and VP9 are WebCodecs-only in this build; if we ended up here the
+  // exporter already fell back, so encode the closest supported codec.
+  const base = format === 'mp4-av1' ? 'mp4' : format === 'webm-vp9' ? 'webm' : format;
+  if (base === 'mov-prores') {
+    outputArgs.push('-map', `[${acc}]`, ...audioMap,
+      '-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le',
+      '-vendor', 'apl0');
+    if (audioMap.length) outputArgs.push('-c:a', 'pcm_s16le');
+  } else if (base === 'mp4') {
     outputArgs.push('-map', `[${acc}]`, ...audioMap,
       '-c:v', 'libx264', '-preset', 'veryfast',
       '-b:v', `${n(bitrateMbps)}M`, '-maxrate', `${n(bitrateMbps * 1.4)}M`, '-bufsize', `${n(bitrateMbps * 2)}M`,
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
     if (audioMap.length) outputArgs.push('-c:a', 'aac', '-b:a', '192k');
-  } else if (format === 'webm') {
+  } else if (base === 'webm') {
     // VP8: the single-thread wasm core cannot allocate VP9's lookahead buffers.
     outputArgs.push('-map', `[${acc}]`, ...audioMap,
       '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
@@ -623,11 +632,11 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     // hung the whole export. libvorbis encodes the same mix cleanly and is a
     // standard WebM audio codec.
     if (audioMap.length) outputArgs.push('-c:a', 'libvorbis', '-b:a', '160k');
-  } else if (format === 'gif') {
+  } else if (base === 'gif') {
     const gifFps = Math.min(fps, 15);
     outputArgs.push('-map', `[${acc}]`);
     return { inputs, filterGraph: chains.join(';\n'), outputArgs, textClips, bakeClips, warnings, gif: { fps: gifFps, width: W, videoLabel: acc! } };
-  } else if (format === 'mp3') {
+  } else if (base === 'mp3') {
     const br = quality === 'high' ? '320k' : quality === 'medium' ? '192k' : '128k';
     if (!audioMap.length) {
       // silence so the file is still valid
@@ -641,5 +650,8 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
 
   return { inputs, filterGraph: chains.join(';\n'), outputArgs, textClips, bakeClips, warnings };
 }
+
+/** Formats with no video stream at all. */
+export const AUDIO_ONLY = new Set<ExportFormatId>(['mp3', 'wav', 'flac', 'ogg', 'opus', 'm4a']);
 
 export { projectDuration };

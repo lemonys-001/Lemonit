@@ -103,6 +103,8 @@ interface Store {
 
   // ---- assets ----
   addAsset: (a: Asset) => void;
+  /** Patch asset metadata (probe results, relink, provenance) without history. */
+  updateAsset: (id: string, patch: Partial<Asset>) => void;
   removeAsset: (id: string) => void;
 
   // ---- tracks ----
@@ -152,7 +154,7 @@ interface Store {
   setMode: (m: 'video' | 'photo') => void;
   setTab: (t: TabId) => void;
   toggleTheme: () => void;
-  toast: (text: string, kind?: Toast['kind'], progress?: number) => number;
+  toast: (text: string, kind?: Toast['kind'], progress?: number, durationMs?: number) => number;
   updateToast: (id: number, patch: Partial<Toast>) => void;
   dismissToast: (id: number) => void;
   setBusy: (b: { label: string; progress: number } | null) => void;
@@ -307,6 +309,11 @@ export const useStore = create<Store>((set, get) => ({
   removeMarker: (t) => get().commit((p) => { p.markers = p.markers.filter((m) => Math.abs(m - t) > 0.01); }),
 
   addAsset: (a) => set({ assets: { ...get().assets, [a.id]: a }, mediaVersion: get().mediaVersion + 1 }),
+  updateAsset: (id, patch) => {
+    const a = get().assets[id];
+    if (!a) return;
+    set({ assets: { ...get().assets, [id]: { ...a, ...patch } }, mediaVersion: get().mediaVersion + 1 });
+  },
   removeAsset: (id) => {
     const assets = { ...get().assets };
     delete assets[id];
@@ -712,10 +719,10 @@ export const useStore = create<Store>((set, get) => ({
     set({ ui: { ...get().ui, theme } });
   },
 
-  toast: (text, kind = 'info', progress) => {
+  toast: (text, kind = 'info', progress, durationMs) => {
     const id = ++toastId;
     set({ toasts: [...get().toasts.slice(-3), { id, text, kind, progress }] });
-    if (kind !== 'progress') setTimeout(() => get().dismissToast(id), 4200);
+    if (kind !== 'progress') setTimeout(() => get().dismissToast(id), durationMs ?? 4200);
     return id;
   },
   updateToast: (id, patch) => set({ toasts: get().toasts.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),

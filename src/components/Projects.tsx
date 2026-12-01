@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { listProjects, loadProject, deleteProject, saveProject, type SavedProject } from '../db';
 import { exportProjectFile, importProjectFile } from '../engine/projectIO';
+import { detectInterchange } from '../lib/interchange';
+import { importTimelineFile } from '../lib/interchangeActions';
+import { PROJECT_ACCEPT } from '../lib/formats';
 import { downloadBlob, formatBytes, errorMessage } from '../lib/utils';
 import { Modal } from './ui';
 import { IconFolder, IconPlus, IconUpload, IconDownload, IconTrash } from './Icons';
@@ -83,11 +86,15 @@ export function Projects() {
           <button className="btn primary" onClick={newProject}><IconPlus style={{ width: 14, height: 14 }} /> New project</button>
         </>
       }>
-      <input ref={fileRef} type="file" accept=".lemonit,application/zip" hidden onChange={async (e) => {
+      <input ref={fileRef} type="file" accept={`${PROJECT_ACCEPT},application/zip,application/json,application/xml`} hidden onChange={async (e) => {
         const f = e.target.files?.[0];
         if (f) {
-          try { await importProjectFile(f); setUI({ showProjects: false }); }
-          catch (err) { useStore.getState().toast(errorMessage(err), 'error'); }
+          try {
+            const kind = detectInterchange(f.name, await f.text());
+            if (kind && kind !== 'lemonit') await importTimelineFile(f);
+            else await importProjectFile(f);
+            setUI({ showProjects: false });
+          } catch (err) { useStore.getState().toast(errorMessage(err), 'error', 9000); }
         }
         e.target.value = '';
       }} />

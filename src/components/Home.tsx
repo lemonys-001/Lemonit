@@ -8,6 +8,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { listProjects, loadProject, deleteProject, type SavedProject } from '../db';
 import { importProjectFile } from '../engine/projectIO';
+import { detectInterchange } from '../lib/interchange';
+import { importTimelineFile } from '../lib/interchangeActions';
+import { IMPORT_ACCEPT, PROJECT_ACCEPT } from '../lib/formats';
 import { importFiles } from '../engine/media';
 import { addAssetToTimeline } from '../lib/actions';
 import { formatBytes, errorMessage } from '../lib/utils';
@@ -100,15 +103,32 @@ export function Home() {
     }
   };
 
+  /**
+   * Accepts our own .lemonit projects and other editors' timelines (FCPXML,
+   * FCP 7 XML, EDL, CapCut and VN drafts). Foreign timelines are matched against
+   * the media bin by file name, and anything missing is reported.
+   */
   const onProjectFile = async (files: FileList | null) => {
     const f = files?.[0];
     if (!f) return;
     try {
+      const kind = detectInterchange(f.name, await f.text());
+      if (kind && kind !== 'lemonit') {
+        const report = await importTimelineFile(f);
+        enter();
+        if (report.unmatched.length) {
+          useStore.getState().toast(
+            `Imported ${report.clips} clips. Missing media: ${report.unmatched.slice(0, 3).join(', ')}${report.unmatched.length > 3 ? '…' : ''}. Import those files to relink.`,
+            'info', 12000,
+          );
+        }
+        return;
+      }
       await importProjectFile(f);
       enter();
       useStore.getState().toast(`Imported "${f.name}"`, 'success');
     } catch (err) {
-      useStore.getState().toast(errorMessage(err), 'error');
+      useStore.getState().toast(errorMessage(err), 'error', 9000);
     }
   };
 
@@ -231,9 +251,9 @@ export function Home() {
         </section>
       </div>
 
-      <input ref={fileRef} type="file" accept=".lemonit,application/json" hidden
+      <input ref={fileRef} type="file" accept={`${PROJECT_ACCEPT},application/json,application/xml,text/xml`} hidden
         onChange={(e) => { void onProjectFile(e.target.files); e.target.value = ''; }} />
-      <input ref={mediaRef} type="file" accept="video/*,audio/*,image/*" multiple hidden
+      <input ref={mediaRef} type="file" accept={IMPORT_ACCEPT} multiple hidden
         onChange={(e) => { void onMediaPicked(e.target.files); e.target.value = ''; }} />
     </div>
   );

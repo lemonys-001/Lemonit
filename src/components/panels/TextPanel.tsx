@@ -1,6 +1,11 @@
-/** Text tab: styled text presets, stickers, fonts. */
+/** Text tab: styled text presets, stickers, subtitles, fonts. */
+import { useRef, useState } from 'react';
 import { useStore } from '../../state/store';
-import { defaultText, STICKER_SETS, FONT_OPTIONS } from '../../lib/defaults';
+import { defaultText, STICKER_SETS } from '../../lib/defaults';
+import { FONT_ACCEPT, SUBTITLE_ACCEPT } from '../../lib/formats';
+import { fontChoices, importFont, removeFont, listFonts } from '../../lib/fonts';
+import { importSubtitleFile, exportSubtitleFile } from '../../lib/subtitleActions';
+import { errorMessage } from '../../lib/utils';
 import type { TextStyle } from '../../types';
 import { IconText, IconSticker } from '../Icons';
 
@@ -16,6 +21,11 @@ const PRESETS: { label: string; preview: string; style: Partial<TextStyle> }[] =
 export function TextPanel() {
   const addTextClip = useStore((s) => s.addTextClip);
   const setTab = useStore((s) => s.setTab);
+  const subRef = useRef<HTMLInputElement>(null);
+  const fontRef = useRef<HTMLInputElement>(null);
+  const [fontVersion, setFontVersion] = useState(0);
+  const fonts = fontChoices();
+  void fontVersion;
 
   const add = (style: Partial<TextStyle>) => {
     addTextClip(style);
@@ -57,11 +67,59 @@ export function TextPanel() {
         ))}
       </div>
       <div className="panel-section">
+        <div className="panel-label">Subtitles</div>
+        <p className="small faint">Import SRT, WebVTT or ASS as editable text clips, or export the timeline's text as subtitles.</p>
+        <input ref={subRef} type="file" hidden accept={SUBTITLE_ACCEPT} onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          void importSubtitleFile(f).catch((err) => useStore.getState().toast(errorMessage(err), 'error', 9000));
+        }} />
+        <button className="btn sm block" onClick={() => subRef.current?.click()}>Import subtitles…</button>
+        <div className="seg" style={{ marginTop: 6 }}>
+          {(['srt', 'vtt', 'ass'] as const).map((f) => (
+            <button key={f} aria-label={`Export subtitles as ${f.toUpperCase()}`} onClick={() => {
+              try {
+                const n = exportSubtitleFile(f);
+                useStore.getState().toast(`Exported ${n} cue${n === 1 ? '' : 's'} as ${f.toUpperCase()}`, 'success');
+              } catch (err) { useStore.getState().toast(errorMessage(err), 'error'); }
+            }}>{f.toUpperCase()}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel-section">
         <div className="panel-label">Fonts</div>
         <div className="small faint" style={{ marginBottom: 6 }}>Available in the text inspector:</div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
-          {FONT_OPTIONS.map((f) => <span key={f} className="badge-pill" style={{ fontFamily: f }}>{f}</span>)}
+          {fonts.map((f) => (
+            <span key={f.family} className="badge-pill" style={{ fontFamily: f.family }} title={f.imported ? 'Imported font' : 'Built-in'}>
+              {f.family}{f.imported ? ' ★' : ''}
+            </span>
+          ))}
         </div>
+        <input ref={fontRef} type="file" hidden accept={FONT_ACCEPT} multiple onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          void (async () => {
+            for (const f of files) {
+              try {
+                const entry = await importFont(f);
+                useStore.getState().toast(`Font "${entry.family}" added`, 'success');
+              } catch (err) { useStore.getState().toast(errorMessage(err), 'error', 9000); }
+            }
+            setFontVersion((v) => v + 1);
+          })();
+        }} />
+        <button className="btn sm block" style={{ marginTop: 8 }} onClick={() => fontRef.current?.click()}>Import a font (TTF/OTF/WOFF)…</button>
+        {listFonts().map((f) => (
+          <div key={f.id} className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
+            <span className="small" style={{ fontFamily: f.family }}>{f.family} · {f.weight}</span>
+            <button className="btn sm ghost" aria-label={`Remove font ${f.family}`}
+              onClick={() => { void removeFont(f.id).then(() => setFontVersion((v) => v + 1)); }}>Remove</button>
+          </div>
+        ))}
+        <p className="small faint" style={{ marginTop: 8 }}>Fonts stay on this device. Only import fonts you have the right to use.</p>
         <p className="small faint" style={{ marginTop: 8 }}>Tip: use the AI tab to auto-generate captions from speech.</p>
         <button className="btn sm ghost" onClick={() => setTab('ai')}>Go to AI captions →</button>
       </div>

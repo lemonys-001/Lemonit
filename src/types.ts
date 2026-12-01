@@ -155,6 +155,9 @@ export interface Clip {
   draw: DrawSettings | null;
   transitionOut: { type: TransitionType; duration: number } | null;
   colorTag: string;
+  /** On-device AI features that produced or altered this clip. Optional so
+   *  projects written before provenance tracking still load unchanged. */
+  ai?: import('./lib/aiLabel').AiUsage[];
 }
 
 export interface Track {
@@ -205,6 +208,16 @@ export interface Asset {
   thumb: string | null;  // small data-URL
   proxyOf: string | null; // if this asset is a proxy, the original asset id
   createdAt: number;
+  /** Where a converted import came from (RAW preview, PSD composite, HEIC…). */
+  origin?: { format: string; label: string; note?: string };
+  /** Technical facts read from the container, when probed. */
+  probe?: {
+    vfr: boolean; rotation: number; color: string; bitDepth: number;
+    container: string; videoCodec: string; audioCodec: string;
+  };
+  /** Set when auto-fix produced a corrected copy. */
+  fixedFrom?: string;
+  ai?: import('./lib/aiLabel').AiUsage[];
 }
 
 export type TabId = 'edit' | 'layers' | 'audio' | 'text' | 'draw' | 'effects' | 'ai' | 'export';
@@ -214,7 +227,7 @@ export type StageTool = 'select' | 'crop' | 'mask' | 'draw';
 export type Theme = 'dark' | 'light';
 
 export interface ExportSettings {
-  format: 'mp4' | 'webm' | 'gif' | 'mp3';
+  format: import('./lib/formats').ExportFormatId;
   resolution: '480p' | '720p' | '1080p' | '1440p' | '4k' | 'source';
   fps: number;
   bitrateMbps: number;

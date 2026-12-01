@@ -17,6 +17,7 @@ import { MoreMenu } from './components/MoreMenu';
 import { GotoDialog } from './components/GotoDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { installCommands } from './lib/commandDefs';
+import { loadSavedFonts } from './lib/fonts';
 import { installScriptingApi } from './lib/scripting';
 import { isNativeApp } from './lib/appUpdate';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -48,7 +49,12 @@ export default function App() {
   useKeyboard();
 
   // One registry for the palette, the keyboard help and the scripting API.
-  useEffect(() => { installCommands(); installScriptingApi(); }, []);
+  useEffect(() => {
+    installCommands();
+    installScriptingApi();
+    // Imported fonts must be registered before any text is rasterised.
+    void loadSavedFonts();
+  }, []);
   useAutosave();
 
   // theme
