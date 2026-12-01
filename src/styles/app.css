@@ -852,6 +852,76 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 .queue-error { color: var(--danger); margin-top: var(--sp-1); word-break: break-word; }
 .queue-actions { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); flex-wrap: wrap; }
 
+/* ---- Settings, recovery, accessibility ---- */
+.settings-modal { width: min(880px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.settings-body { display: flex; gap: var(--sp-3); min-height: 0; flex: 1 1 auto; }
+.settings-tabs { display: flex; flex-direction: column; gap: var(--sp-1); flex: 0 0 168px; border-right: 1px solid var(--border-soft); padding-right: var(--sp-2); overflow-y: auto; }
+.settings-tab {
+  text-align: left; background: none; border: none; color: var(--text-dim);
+  font-family: inherit; font-size: var(--fs-md); padding: var(--sp-2);
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.settings-tab:hover { background: var(--surface-2); color: var(--text); }
+.settings-tab.active { background: var(--surface-3); color: var(--text); font-weight: var(--fw-strong); }
+.settings-content { flex: 1 1 auto; overflow-y: auto; padding-right: var(--sp-1); min-width: 0; }
+.check-row { display: flex; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-2); cursor: pointer; }
+.check-row input[type=checkbox] { margin-top: 2px; flex: none; width: 16px; height: 16px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--sp-2); margin: var(--sp-2) 0; }
+.stat-grid > div { background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: var(--radius-sm); padding: var(--sp-2); display: flex; flex-direction: column; gap: 2px; }
+.stat-grid b { font-size: var(--fs-lg); }
+.stat-grid span { font-size: var(--fs-sm); color: var(--text-dim); }
+.warn-box { border: 1px solid var(--warn, #f5a623); border-radius: var(--radius-sm); padding: var(--sp-2); margin: var(--sp-2) 0; background: var(--surface-2); }
+.warn-box ul { margin: var(--sp-1) 0 var(--sp-2) var(--sp-3); padding: 0; }
+.keyrow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.keycap {
+  font-family: inherit; font-size: var(--fs-sm); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-xs);
+  padding: var(--sp-1) var(--sp-2); background: var(--surface-2); cursor: pointer; min-width: 88px;
+}
+.keycap.custom { border-color: var(--accent); }
+.keycap.listening { border-color: var(--accent); background: var(--surface-3); }
+.recovery-banner {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--sp-3);
+  z-index: 120; display: flex; align-items: center; gap: var(--sp-3);
+  background: var(--surface-2); border: 1px solid var(--accent);
+  border-radius: var(--radius); padding: var(--sp-3); max-width: min(720px, 94vw);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+.recovery-banner p { margin: var(--sp-1) 0 0; }
+.fix-box { border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: var(--sp-2); }
+
+/* High contrast: stronger borders and text, no reliance on subtle greys. */
+html[data-contrast="high"] {
+  --border: #8a8a8a;
+  --border-soft: #6a6a6a;
+  --text-dim: #d8d8d8;
+}
+html[data-contrast="high"][data-theme="light"] {
+  --border: #333333;
+  --border-soft: #555555;
+  --text-dim: #1a1a1a;
+}
+html[data-contrast="high"] .btn, html[data-contrast="high"] .input { border-width: 2px; }
+html[data-contrast="high"] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* Reduced motion: kill transitions and animations everywhere. */
+html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+/* RTL: mirror the layout direction without flipping media or the timeline. */
+html[dir="rtl"] .settings-tabs { border-right: none; border-left: 1px solid var(--border-soft); padding-right: 0; padding-left: var(--sp-2); }
+html[dir="rtl"] .settings-tab { text-align: right; }
+html[dir="rtl"] .toolbar, html[dir="rtl"] .timeline, html[dir="rtl"] .stage { direction: ltr; }
+html[dir="rtl"] .check-row { flex-direction: row-reverse; }
+html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
+
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr) !important; }
   .dock, .main > .inspector, .resizer-v { display: none; }
@@ -1014,6 +1084,13 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
   .layer-tools { width: 100%; justify-content: flex-end; padding-bottom: var(--sp-1); }
 }
 
+@media (max-width: 860px) {
+  .settings-body { flex-direction: column; }
+  .settings-tabs { flex: 0 0 auto; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border-soft); padding-right: 0; padding-bottom: var(--sp-1); }
+  .settings-tab { white-space: nowrap; }
+  .recovery-banner { flex-direction: column; align-items: stretch; }
+}
+
 @media (max-width: 860px) and (pointer: coarse) {
   .topbar .project-name { min-width: var(--tap); min-height: var(--tap); }
 }
@@ -1040,6 +1117,10 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
   .update-chip { min-height: var(--tap); }
   /* Palette rows are buttons, not .btn — they need the floor too. */
   .palette-item { min-height: var(--tap); }
+  .settings-tab { min-height: var(--tap); }
+  .keycap { min-height: var(--tap); }
+  .check-row input[type=checkbox] { width: 22px; height: 22px; }
+  .check-row { min-height: var(--tap); align-items: center; }
   .btn { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .btn.sm { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .icon-btn { width: var(--tap); height: var(--tap); }

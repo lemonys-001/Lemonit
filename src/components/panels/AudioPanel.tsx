@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import { useStore, useSelectedClips } from '../../state/store';
 import { importFiles } from '../../engine/media';
+import { AUDIO_ACCEPT } from '../../lib/formats';
 import { addAssetToTimeline } from '../../lib/actions';
 import { putMedia } from '../../db';
 import { uid, formatDuration, errorMessage } from '../../lib/utils';
@@ -96,7 +97,7 @@ export function AudioPanel() {
       <div className="panel-section">
         <div className="panel-label">Music & SFX</div>
         <button className="btn block" onClick={() => fileRef.current?.click()}><IconUpload style={{ width: 15, height: 15 }} /> Import audio</button>
-        <input ref={fileRef} type="file" accept="audio/*" multiple hidden onChange={async (e) => {
+        <input ref={fileRef} type="file" accept={AUDIO_ACCEPT} multiple hidden onChange={async (e) => {
           if (e.target.files) { const { added } = await importFiles(e.target.files); added.forEach((a) => addAssetToTimeline(a)); }
           e.target.value = '';
         }} />

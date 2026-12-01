@@ -1,5 +1,7 @@
 /** Bottom tab toolbar: Edit / Layers / Audio / Text / Draw / Effects / AI / Export. */
 import { useStore } from '../state/store';
+import { t as tr } from '../lib/i18n';
+import { useLocale } from '../hooks/useLocale';
 import type { TabId } from '../types';
 import { IconScissors, IconLayers, IconMusic, IconText, IconBrush, IconPalette, IconChip, IconExport } from './Icons';
 
@@ -16,15 +18,16 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 ];
 
 export function Toolbar() {
+  useLocale(); // re-render when the language changes
   const tab = useStore((s) => s.ui.tab);
   const setTab = useStore((s) => s.setTab);
   return (
     <nav className="toolbar" aria-label="Editor panels">
       {TABS.map((t) => (
         <button key={t.id} className={`tab-btn ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}
-          aria-label={t.label} aria-current={tab === t.id ? 'true' : undefined}>
+          aria-label={tr(`tab.${t.id}`)} aria-current={tab === t.id ? 'true' : undefined}>
           {t.icon}
-          <span>{t.label}</span>
+          <span>{tr(`tab.${t.id}`)}</span>
         </button>
       ))}
     </nav>

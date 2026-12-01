@@ -8,6 +8,7 @@
 import { isAudible, duckRegions, duckGainAt } from '../lib/mix';
 import type { Clip, Project, Track } from '../types';
 import { useStore } from '../state/store';
+import { previewSize } from '../lib/deviceProfile';
 import { Renderer, type DrawItem } from './renderer';
 import { gpuProbe } from './gpu';
 import { textRenderer } from './textRender';
@@ -57,6 +58,21 @@ export class Player {
   private disposed = false;
   private lutLoaded = new Set<string>();
   private unsubscribe: (() => void) | null = null;
+
+  /**
+   * Preview resolution follows the quality tier (low-end mode, battery saver,
+   * thermal guard). Export always renders at full project resolution.
+   */
+  private applyPreviewSize() {
+    const s = useStore.getState();
+    const { width, height } = previewSize(
+      s.project.settings.width, s.project.settings.height,
+      s.safety.decision, s.safety.prefs.maxPreviewPixels,
+    );
+    this.renderer?.setSize(width, height);
+    if (this.renderer) this.renderer.cheapEffects = s.safety.decision.cheapEffects;
+    this.dirty = true;
+  }
   private lastProject: Project | null = null;
   private seeking = new Set<string>();
 
@@ -120,7 +136,7 @@ export class Player {
       useStore.getState().toast('Preview unavailable — see the details in the preview area', 'error');
     }
     const { project } = useStore.getState();
-    this.renderer?.setSize(project.settings.width, project.settings.height);
+    this.applyPreviewSize();
     this.unsubscribe = useStore.subscribe((s, prev) => {
       if (s.project !== prev.project || s.mediaVersion !== prev.mediaVersion || s.time !== prev.time) {
         this.dirty = true;
@@ -130,8 +146,9 @@ export class Player {
         else this.pauseAll();
       }
       if (s.project.settings.width !== prev.project.settings.width ||
-          s.project.settings.height !== prev.project.settings.height) {
-        this.renderer?.setSize(s.project.settings.width, s.project.settings.height);
+          s.project.settings.height !== prev.project.settings.height ||
+          s.safety.decision !== prev.safety.decision) {
+        this.applyPreviewSize();
       }
     });
     this.lastTick = performance.now();

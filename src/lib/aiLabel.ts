@@ -68,9 +68,6 @@ export function collectUsage(project: Project, assets: Record<string, Asset>): A
       if (asset?.ai?.length) out.push(...asset.ai);
     }
   }
-  for (const asset of Object.values(assets)) {
-    if (asset.ai?.length && !project.tracks.some((t) => t.clips.some((c) => c.assetId === asset.id))) continue;
-  }
   return out;
 }
 

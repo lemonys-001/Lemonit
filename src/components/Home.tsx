@@ -12,6 +12,8 @@ import { detectInterchange } from '../lib/interchange';
 import { importTimelineFile } from '../lib/interchangeActions';
 import { IMPORT_ACCEPT, PROJECT_ACCEPT } from '../lib/formats';
 import { importFiles } from '../engine/media';
+import { t as tr } from '../lib/i18n';
+import { useLocale } from '../hooks/useLocale';
 import { addAssetToTimeline } from '../lib/actions';
 import { formatBytes, errorMessage } from '../lib/utils';
 import { projectDuration } from '../lib/utils';
@@ -44,6 +46,7 @@ function duration(p: SavedProject['project']): string {
 }
 
 export function Home() {
+  useLocale(); // re-render when the language changes
   const setUI = useStore((s) => s.setUI);
   const [list, setList] = useState<SavedProject[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,7 +192,7 @@ export function Home() {
                 </button>
                 <button className="shape-import" onClick={() => startWithMedia(s)}
                   aria-label={`New ${s.label} project and import media`}>
-                  <IconPlus /> Import media
+                  <IconPlus /> {tr('home.importMedia')}
                 </button>
               </div>
             ))}
@@ -242,7 +245,7 @@ export function Home() {
         </section>
 
         <section className="home-section">
-          <div className="home-section-head"><h2>Jump back in</h2></div>
+          <div className="home-section-head"><h2>{tr('home.recent')}</h2></div>
           <div className="home-quick">
             <button className="btn" onClick={enter}><IconFilm /> Open the editor</button>
             <button className="btn" onClick={() => setUI({ mode: 'photo', screen: 'editor' })}><IconPhoto /> Edit a photo</button>

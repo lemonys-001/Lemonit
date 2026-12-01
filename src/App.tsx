@@ -16,6 +16,8 @@ import { Projects } from './components/Projects';
 import { MoreMenu } from './components/MoreMenu';
 import { GotoDialog } from './components/GotoDialog';
 import { CommandPalette } from './components/CommandPalette';
+import { SettingsPanel } from './components/SettingsPanel';
+import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { installCommands } from './lib/commandDefs';
 import { loadSavedFonts } from './lib/fonts';
 import { installScriptingApi } from './lib/scripting';
@@ -27,6 +29,9 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useAutosave } from './hooks/useAutosave';
+import { useDataSafety } from './hooks/useDataSafety';
+import { applyPrefs } from './lib/prefs';
+import { initLocale } from './lib/i18n';
 import { loadLastProject, requestPersistence } from './db';
 import { importFiles } from './engine/media';
 import { addAssetToTimeline } from './lib/actions';
@@ -54,8 +59,11 @@ export default function App() {
     installScriptingApi();
     // Imported fonts must be registered before any text is rasterised.
     void loadSavedFonts();
+    applyPrefs();
+    void initLocale();
   }, []);
   useAutosave();
+  useDataSafety();
 
   // theme
   useEffect(() => {
@@ -190,6 +198,8 @@ export default function App() {
       <ConfirmDialog />
       <GotoDialog />
       <CommandPalette />
+      <SettingsPanel />
+      <RecoveryPrompt />
       <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}

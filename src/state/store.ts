@@ -4,6 +4,12 @@
  * UI state live outside history.
  */
 import { create } from 'zustand';
+import type { CrashReport } from '../lib/dataSafety';
+import { withUsage, type AiUsage } from '../lib/aiLabel';
+import {
+  DEFAULT_SAFETY_PREFS, decideTier as decideTierImpl, detectDevice, loadSafetyPrefs,
+  type DeviceProfile, type PerformanceState, type PowerState, type SafetyPrefs, type TierDecision,
+} from '../lib/deviceProfile';
 import type {
   Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease, StageTool, DrawStroke } from '../types';
 import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS, normalizeClip } from '../lib/defaults';
@@ -13,6 +19,24 @@ import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils'
 import { resolveStart, overwriteRange } from '../lib/overlap';
 
 const MAX_HISTORY = 80;
+
+export interface SafetyState {
+  prefs: SafetyPrefs;
+  device: DeviceProfile;
+  power: PowerState;
+  perf: PerformanceState;
+  decision: TierDecision;
+}
+
+function initialSafety(): SafetyState {
+  const prefs = typeof localStorage === 'undefined' ? DEFAULT_SAFETY_PREFS : loadSafetyPrefs();
+  const device = typeof navigator === 'undefined'
+    ? { mobile: false, cores: 8, memoryGB: 8, lowEnd: false, reasons: [] }
+    : detectDevice();
+  const power: PowerState = { supported: false, charging: true, level: 1, dischargingMinutes: null };
+  const perf: PerformanceState = { frameMs: 0, droppedRatio: 0, throttled: false, reason: '' };
+  return { prefs, device, power, perf, decision: decideTierImpl(prefs, device, power, perf) };
+}
 
 export interface UIState {
   mode: 'video' | 'photo';
@@ -48,6 +72,8 @@ export interface UIState {
   /** Go-to-time dialog (G). */
   showGoto: boolean;
   showPalette: boolean;
+  /** Settings / data-safety modal. */
+  showSettings: boolean;
   /** Home screen vs the editor. The app opens on Home until a project is chosen. */
   screen: 'home' | 'editor';
   /** What the on-canvas overlay is manipulating. */
@@ -85,6 +111,10 @@ interface Store {
   past: Project[];
   future: Project[];
   mediaVersion: number;  // bump to signal engine that assets changed
+  /** Device/battery/thermal state that drives the preview quality tier. */
+  safety: SafetyState;
+  /** Set when the previous session ended without a clean close. */
+  crash: CrashReport | null;
 
   // ---- history ----
   commit: (fn: (p: Project) => void, label?: string) => void;
@@ -105,6 +135,8 @@ interface Store {
   addAsset: (a: Asset) => void;
   /** Patch asset metadata (probe results, relink, provenance) without history. */
   updateAsset: (id: string, patch: Partial<Asset>) => void;
+  /** Append an AI-provenance entry to a clip and/or asset (no undo noise). */
+  recordAiUsage: (target: { clipId?: string; assetId?: string }, feature: AiUsage['feature'], model?: string) => void;
   removeAsset: (id: string) => void;
 
   // ---- tracks ----
@@ -158,6 +190,8 @@ interface Store {
   updateToast: (id: number, patch: Partial<Toast>) => void;
   dismissToast: (id: number) => void;
   setBusy: (b: { label: string; progress: number } | null) => void;
+  setSafety: (patch: Partial<SafetyState>) => void;
+  setCrash: (c: CrashReport | null) => void;
   /** Open the shared confirmation dialog. */
   askConfirm: (req: ConfirmRequest) => void;
   closeConfirm: () => void;
@@ -206,6 +240,7 @@ export const useStore = create<Store>((set, get) => ({
     gpuRemount: 0,
     showGoto: false,
     showPalette: false,
+    showSettings: false,
     // Remember where the user left off: a returning editor session reopen
     // straight into the timeline, a first run lands on Home.
     screen: (() => {
@@ -222,6 +257,8 @@ export const useStore = create<Store>((set, get) => ({
   past: [],
   future: [],
   mediaVersion: 0,
+  safety: initialSafety(),
+  crash: null,
 
   commit: (fn) => {
     const { project, past } = get();
@@ -313,6 +350,16 @@ export const useStore = create<Store>((set, get) => ({
     const a = get().assets[id];
     if (!a) return;
     set({ assets: { ...get().assets, [id]: { ...a, ...patch } }, mediaVersion: get().mediaVersion + 1 });
+  },
+  recordAiUsage: (target, feature, model) => {
+    if (target.clipId) {
+      const found = findClip(get().project, target.clipId);
+      if (found) get().updateClip(target.clipId, { ai: withUsage(found.clip.ai, feature, model) }, false);
+    }
+    if (target.assetId) {
+      const a = get().assets[target.assetId];
+      if (a) get().updateAsset(target.assetId, { ai: withUsage(a.ai, feature, model) });
+    }
   },
   removeAsset: (id) => {
     const assets = { ...get().assets };
@@ -730,6 +777,8 @@ export const useStore = create<Store>((set, get) => ({
   askConfirm: (req) => set({ confirm: req }),
   closeConfirm: () => set({ confirm: null }),
   setBusy: (b) => set({ busy: b }),
+  setSafety: (patch) => set({ safety: { ...get().safety, ...patch } }),
+  setCrash: (c) => set({ crash: c }),
   setExportSettings: (patch) => set({ exportSettings: { ...get().exportSettings, ...patch } }),
 }));
 

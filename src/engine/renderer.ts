@@ -106,6 +106,12 @@ export class Renderer {
   private onRestored!: () => void;
   /** Notified when the context is lost (false) or restored (true). */
   onContextChange: ((ok: boolean) => void) | null = null;
+  /**
+   * Preview-only quality reduction (low-end / battery saver / thermal guard).
+   * Skips the expensive per-pixel blur/sharpen/vignette passes. The exporter
+   * creates its own Renderer with this left false, so exports are never degraded.
+   */
+  cheapEffects = false;
 
   constructor(public canvas: HTMLCanvasElement, opts?: { alpha?: boolean }) {
     this.gl = createGL(canvas, { alpha: opts?.alpha ?? false });
@@ -554,9 +560,11 @@ export class Renderer {
     gl.uniform1f(U('uTemperature'), c.temperature);
     gl.uniform1f(U('uTint'), c.tint);
     gl.uniform1f(U('uGamma'), c.gamma);
-    gl.uniform1f(U('uVignette'), c.vignette);
-    gl.uniform1f(U('uBlur'), c.blur);
-    gl.uniform1f(U('uSharpen'), c.sharpen);
+    // In the reduced-quality preview tier these per-pixel passes are skipped;
+    // the exporter's renderer keeps cheapEffects false so output is unaffected.
+    gl.uniform1f(U('uVignette'), this.cheapEffects ? 0 : c.vignette);
+    gl.uniform1f(U('uBlur'), this.cheapEffects ? 0 : c.blur);
+    gl.uniform1f(U('uSharpen'), this.cheapEffects ? 0 : c.sharpen);
     const opacity = item.opacityOverride ?? evalKeyframes(clip.keyframes.opacity, item.localTime, clip.opacity);
     gl.uniform1f(U('uOpacity'), clamp(opacity, 0, 1));
     gl.uniform1i(U('uBlend'), needsDest ? blendIdx : 0);

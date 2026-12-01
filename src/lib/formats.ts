@@ -178,6 +178,10 @@ export const IMPORT_ACCEPT = [
 export const SUBTITLE_ACCEPT = FORMATS.filter((f) => f.group === 'subtitle').map((f) => `.${f.ext}`).join(',');
 export const FONT_ACCEPT = FORMATS.filter((f) => f.group === 'font').map((f) => `.${f.ext}`).join(',');
 export const PROJECT_ACCEPT = FORMATS.filter((f) => f.group === 'project').map((f) => `.${f.ext}`).join(',');
+/** Narrower pickers so each panel only offers files it can actually use. */
+export const AUDIO_ACCEPT = [...FORMATS.filter((f) => f.group === 'audio').map((f) => `.${f.ext}`), 'audio/*'].join(',');
+export const IMAGE_ACCEPT = [...FORMATS.filter((f) => f.group === 'image').map((f) => `.${f.ext}`), 'image/*'].join(',');
+export const LUT_ACCEPT = '.cube,.3dl';
 
 /** Formats grouped for the docs table and the in-app format browser. */
 export function formatGroups(): { group: FormatGroup; label: string; items: FormatSpec[] }[] {

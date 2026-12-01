@@ -59,6 +59,9 @@ export function MoreMenu() {
       <button className="ctx-item" role="menuitem" onClick={() => go({ showShortcuts: true })}>
         <IconKeyboard /> Keyboard shortcuts
       </button>
+      <button className="ctx-item" role="menuitem" onClick={() => go({ showSettings: true })}>
+        <IconChip /> Settings, storage & privacy
+      </button>
       <button className="ctx-item" role="menuitem" onClick={openDocs}>
         <IconBook /> Documentation
       </button>

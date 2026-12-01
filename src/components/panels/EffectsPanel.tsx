@@ -1,5 +1,6 @@
 /** Effects tab: transitions, filter looks, LUTs. */
 import { useRef, useState } from 'react';
+import { LUT_ACCEPT } from '../../lib/formats';
 import { useStore, useSelectedClips } from '../../state/store';
 import { TRANSITIONS, FILTER_PRESETS, defaultColor } from '../../lib/defaults';
 import { importFiles } from '../../engine/media';
@@ -84,7 +85,7 @@ export function EffectsPanel() {
       <div className="panel-section">
         <div className="panel-label">LUTs (.cube)</div>
         <button className="btn sm block" onClick={() => fileRef.current?.click()}><IconUpload style={{ width: 14, height: 14 }} /> Import .cube</button>
-        <input ref={fileRef} type="file" accept=".cube" hidden onChange={async (e) => {
+        <input ref={fileRef} type="file" accept={LUT_ACCEPT} hidden onChange={async (e) => {
           if (e.target.files) await importFiles(e.target.files);
           e.target.value = '';
         }} />

@@ -100,12 +100,14 @@ export function AIPanel() {
     if (!textTrack) { const id = s.addTrack('text'); textTrack = useStore.getState().project.tracks.find((t) => t.id === id)!; }
     s.beginHistory();
     for (const c of mapped) {
-      s.addClip(textTrack.id, {
+      const cid = s.addClip(textTrack.id, {
         name: c.text.slice(0, 24), start: c.start, duration: Math.max(0.4, c.end - c.start),
         text: defaultText({ content: c.text, size: 0.055, weight: 700, color: '#ffe23d', stroke: '#000000', strokeWidth: 0.08, animation: 'fade', animDur: 0.2 }),
         colorTag: '#ffb84d',
       });
+      s.recordAiUsage({ clipId: cid }, 'captions', 'whisper');
     }
+    s.recordAiUsage({ clipId: target.id, assetId: target.assetId }, 'captions', 'whisper');
     progress(1, `${mapped.length} captions`);
   });
 
@@ -113,12 +115,14 @@ export function AIPanel() {
   const runBgRemove = () => run('Background removal', async (progress, signal) => {
     if (!clip || !isVideo) throw new Error('Select a video clip');
     await removeBackground(clip, asset!, (p, sub) => progress(p, sub), signal);
+    useStore.getState().recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'matting', 'modnet');
   });
 
   // ---- noise suppression ----
   const runDenoise = () => run('Noise suppression', async (progress) => {
     if (!clip || !hasAudio) throw new Error('Select a clip with audio');
     await cleanClipAudio(clip, asset!, (p) => progress(p));
+    useStore.getState().recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'denoise', 'rnnoise');
   });
 
   // ---- TTS ----
@@ -134,6 +138,7 @@ export function AIPanel() {
       hasAudio: true, thumb: null, proxyOf: null, createdAt: Date.now(),
     };
     useStore.getState().addAsset(a);
+    useStore.getState().recordAiUsage({ assetId: id }, 'tts', 'speecht5');
     addAssetToTimeline(a, useStore.getState().time);
     progress(1);
   });
@@ -157,6 +162,7 @@ export function AIPanel() {
         .find((c) => c.start < t - 0.02 && c.start + c.duration > t + 0.02);
       if (covering) st.splitAt(t, [covering.id]);
     }
+    useStore.getState().recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'scene-detect');
     progress(1, `${times.length} scenes`);
   });
 
@@ -180,6 +186,7 @@ export function AIPanel() {
     const s = useStore.getState();
     s.setSettings({ width: 1080, height: 1920 });
     s.updateClip(clip.id, { scale: result.scale, keyframes: { ...clip.keyframes, x: result.keyframes } });
+    s.recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'auto-reframe');
     progress(1);
   });
 
@@ -206,6 +213,7 @@ export function AIPanel() {
           const { x: kx, y: ky } = trackToKeyframes(points, { smoothing: 2, maxKeys: 60 });
           s.updateClip(follower.id, { start: clip.start, duration: clip.duration, keyframes: { ...follower.keyframes, x: kx, y: ky } });
         }
+        s.recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'tracking');
         progress(1, `${points.length} points tracked`);
       });
     };
@@ -216,14 +224,17 @@ export function AIPanel() {
   const runEnhance = () => run('Enhance & upscale', async (progress) => {
     if (!clip || !isVideo) throw new Error('Select a video clip');
     await enhanceClip(clip, asset!, (p, sub) => progress(p, sub));
+    useStore.getState().recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'upscale');
   });
   const runStabilize = () => run('Stabilization', async (progress) => {
     if (!clip || !isVideo) throw new Error('Select a video clip');
     await stabilizeClip(clip, asset!, (p, sub) => progress(p, sub));
+    useStore.getState().recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'stabilize');
   });
   const runAutoColor = () => run('Auto color', async (progress) => {
     if (!clip || !isVideo) throw new Error('Select a video clip');
     await autoColorClip(clip, asset!, (p, sub) => progress(p, sub));
+    useStore.getState().recordAiUsage({ clipId: clip.id, assetId: asset!.id }, 'auto-color');
   });
 
   const tools = [
