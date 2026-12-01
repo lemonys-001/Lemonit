@@ -1,5 +1,6 @@
 /** RGB curves editor — draggable control points per channel. */
 import { useRef, useState, useEffect, useCallback } from 'react';
+import { sampleCurve } from '../lib/curves';
 import type { Clip, CurvePoint } from '../types';
 import { useStore } from '../state/store';
 import { clamp } from '../lib/utils';
@@ -150,15 +151,3 @@ export function CurvesEditor({ clip }: { clip: Clip }) {
   );
 }
 
-function sampleCurve(pts: CurvePoint[], x: number): number {
-  if (x <= pts[0].x) return pts[0].y;
-  if (x >= pts[pts.length - 1].x) return pts[pts.length - 1].y;
-  for (let i = 0; i < pts.length - 1; i++) {
-    if (x >= pts[i].x && x <= pts[i + 1].x) {
-      const t = (x - pts[i].x) / (pts[i + 1].x - pts[i].x || 1);
-      const s = t * t * (3 - 2 * t);
-      return pts[i].y + (pts[i + 1].y - pts[i].y) * s;
-    }
-  }
-  return x;
-}

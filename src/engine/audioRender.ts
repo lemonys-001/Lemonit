@@ -6,6 +6,7 @@
  * source file, the exporter falls back to an FFmpeg-side audio graph.
  */
 import { isAudible, duckRegions, duckGainAt, type Region } from '../lib/mix';
+import { buildEnhanceChain } from '../lib/audioEnhance';
 import type { Asset, Clip, Project, Track } from '../types';
 import { getMediaBlob } from './media';
 import { clamp, evalKeyframes, projectDuration } from '../lib/utils';
@@ -97,7 +98,12 @@ export async function renderTimelineAudio(
       mid.type = 'peaking'; mid.frequency.value = 1200; mid.Q.value = 0.9; mid.gain.value = clip.eq.mid;
       const high = ctx.createBiquadFilter();
       high.type = 'highshelf'; high.frequency.value = 5000; high.gain.value = clip.eq.high;
-      src.connect(low); low.connect(mid); mid.connect(high); high.connect(gain);
+      src.connect(low); low.connect(mid); mid.connect(high);
+      // Cleanup runs on the same builder the preview uses, so the mixdown and
+      // what the user monitored are the same signal.
+      const enhance = buildEnhanceChain(ctx, clip.enhance);
+      if (enhance) { high.connect(enhance.input); enhance.output.connect(gain); }
+      else high.connect(gain);
       gain.connect(ctx.destination);
 
       const start = Math.max(0, clip.start - rangeStart);

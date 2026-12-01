@@ -115,6 +115,9 @@ export interface TextStyle {
 
 export interface EQSettings { low: number; mid: number; high: number } // dB, -12..12
 
+/** Cleanup applied identically in preview and export (lib/audioEnhance.ts). */
+export interface AudioEnhanceSettings { denoise: number; voice: boolean }
+
 export interface Clip {
   id: string;
   trackId: string;
@@ -144,6 +147,7 @@ export interface Clip {
   fadeIn: number;    // seconds
   fadeOut: number;
   eq: EQSettings;
+  enhance: AudioEnhanceSettings;
   // text / sticker
   text: TextStyle | null;
   /** Freehand drawing overlay. Like text, it rasterizes to a project-sized

@@ -9,8 +9,18 @@ import type { Asset } from '../../types';
 import { IconMusic, IconMic, IconUpload, IconWave, IconStop } from '../Icons';
 import { Slider, InspRow, Section, EmptyHint } from '../ui';
 import { isAudible } from '../../lib/mix';
+import { markBeats } from '../../lib/beatActions';
+import { SFX_LIBRARY, sfxDuration, type SfxCategory } from '../../lib/sfx';
+import { addLibrarySound } from '../../lib/sfxActions';
+import { highpassFor, lowpassFor } from '../../lib/audioEnhance';
+import { Toggle } from '../ui';
+import { IconTarget } from '../Icons';
 
 export function AudioPanel() {
+  const [scanning, setScanning] = useState(false);
+  const [beatEvery, setBeatEvery] = useState(1);
+  const [libBpm, setLibBpm] = useState(100);
+  const [adding, setAdding] = useState('');
   const assets = useStore((s) => s.assets);
   const selected = useSelectedClips();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -113,11 +123,77 @@ export function AudioPanel() {
             <InspRow label="Mid"><Slider value={clip.eq.mid} min={-12} max={12} step={0.5} onChange={(v) => updateClip(clip.id, { eq: { ...clip.eq, mid: v } }, false)} format={(v) => `${v}dB`} /></InspRow>
             <InspRow label="Treble"><Slider value={clip.eq.high} min={-12} max={12} step={0.5} onChange={(v) => updateClip(clip.id, { eq: { ...clip.eq, high: v } }, false)} format={(v) => `${v}dB`} /></InspRow>
           </Section>
-          <p className="small faint">For AI noise suppression, open the AI tab with this clip selected.</p>
+          <Section title="Cleanup">
+            <InspRow label="Noise reduction">
+              <Slider value={clip.enhance.denoise} min={0} max={1}
+                onChange={(v) => updateClip(clip.id, { enhance: { ...clip.enhance, denoise: v } }, false)}
+                format={(v) => v < 0.001 ? 'Off' : `${Math.round(v * 100)}%`} />
+            </InspRow>
+            <InspRow label="Voice enhance">
+              <Toggle on={clip.enhance.voice} label="Voice enhance"
+                onChange={(v) => updateClip(clip.id, { enhance: { ...clip.enhance, voice: v } })} />
+            </InspRow>
+            <p className="small faint">
+              {clip.enhance.denoise > 0.001
+                ? `Cuts rumble below ${Math.round(highpassFor(clip.enhance.denoise, clip.enhance.voice))} Hz and hiss above ${(lowpassFor(clip.enhance.denoise) / 1000).toFixed(1)} kHz.`
+                : 'Band-limiting cleanup, applied identically in preview and export.'}
+              {clip.enhance.voice && ' Voice enhance lifts presence and evens the level.'}
+            </p>
+            <p className="small faint">
+              This is filtering, not spectral denoising — a true FFT denoiser cannot run in
+              the browser preview, so it is not offered export-only. For AI noise suppression
+              open the AI tab.
+            </p>
+          </Section>
+          <Section title="Beats">
+            <button className="btn sm block" disabled={scanning} onClick={async () => {
+              setScanning(true);
+              try { await markBeats(clip.id, beatEvery); } finally { setScanning(false); }
+            }}>
+              <IconTarget /> {scanning ? 'Analysing…' : 'Detect beats → markers'}
+            </button>
+            <InspRow label="Every">
+              <select className="input" value={beatEvery} onChange={(e) => setBeatEvery(Number(e.target.value))}>
+                {[1, 2, 4, 8].map((n) => <option key={n} value={n}>{n} beat{n === 1 ? '' : 's'}</option>)}
+              </select>
+            </InspRow>
+            <p className="small faint">
+              Markers land on the music grid; snapping then pulls cuts onto them.
+            </p>
+          </Section>
         </div>
       ) : (
         <EmptyHint icon={<IconWave />}>Select an audio or video clip to adjust its sound.</EmptyHint>
       )}
+
+      <div className="panel-section">
+        <div className="panel-label"><IconMusic style={{ width: 13, height: 13, verticalAlign: -2 }} /> Sound library</div>
+        <p className="small faint">
+          Synthesized in the app — no downloads, no licence. Loops are generated at the
+          tempo below so they line up with beat markers.
+        </p>
+        <InspRow label="Tempo">
+          <input className="input" type="number" min={40} max={220} step={1} value={libBpm}
+            onChange={(e) => setLibBpm(Math.max(40, Math.min(220, Number(e.target.value) || 100)))} />
+        </InspRow>
+        {(['Transition', 'Impact', 'Interface', 'Loop'] as SfxCategory[]).map((cat) => (
+          <Section key={cat} title={cat} defaultOpen={cat === 'Transition'}>
+            <div className="sfx-grid">
+              {SFX_LIBRARY.filter((x) => x.category === cat).map((x) => (
+                <button key={x.id} className="btn sm sfx-item" disabled={adding === x.id}
+                  title={x.hint}
+                  onClick={async () => {
+                    setAdding(x.id);
+                    try { await addLibrarySound(x.id, libBpm); } finally { setAdding(''); }
+                  }}>
+                  <span className="sfx-name">{adding === x.id ? 'Generating…' : x.name}</span>
+                  <span className="sfx-dur">{sfxDuration(x.id, libBpm).toFixed(1)}s</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+        ))}
+      </div>
 
       {/* Track mix lives here rather than in the track head so the timeline
           keeps its one-row layout on phones. */}

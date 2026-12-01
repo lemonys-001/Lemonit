@@ -1,5 +1,6 @@
 /** RGB curves editor for the photo store (decoupled from the video timeline). */
 import { useRef, useState, useEffect, useCallback } from 'react';
+import { sampleCurve } from '../../lib/curves';
 import type { CurvePoint } from '../../types';
 import { clamp } from '../../lib/utils';
 
@@ -8,18 +9,6 @@ type Curves = { r: CurvePoint[]; g: CurvePoint[]; b: CurvePoint[] };
 const COLORS: Record<Channel, string> = { r: '#ff5c6c', g: '#3ddc84', b: '#5b9dff' };
 const DIAGONAL: Curves = { r: [{ x: 0, y: 0 }, { x: 1, y: 1 }], g: [{ x: 0, y: 0 }, { x: 1, y: 1 }], b: [{ x: 0, y: 0 }, { x: 1, y: 1 }] };
 
-function sampleCurve(pts: CurvePoint[], x: number): number {
-  if (x <= pts[0].x) return pts[0].y;
-  if (x >= pts[pts.length - 1].x) return pts[pts.length - 1].y;
-  for (let i = 0; i < pts.length - 1; i++) {
-    if (x >= pts[i].x && x <= pts[i + 1].x) {
-      const t = (x - pts[i].x) / (pts[i + 1].x - pts[i].x || 1);
-      const s = t * t * (3 - 2 * t);
-      return pts[i].y + (pts[i + 1].y - pts[i].y) * s;
-    }
-  }
-  return x;
-}
 
 export function PhotoCurves({ curves, onChange, onBegin }: {
   curves: Curves | null; onChange: (c: Curves | null) => void; onBegin: () => void;

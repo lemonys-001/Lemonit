@@ -750,6 +750,42 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
    the text invisible on its own background. Keep the ink colour. */
 .btn.primary.active { color: var(--accent-ink); border-color: var(--accent-strong); }
 
+/* ---- Scopes (waveform / vectorscope / histogram) ---- */
+.scopes { display: flex; flex-direction: column; gap: var(--sp-2); }
+.scope-head { display: flex; }
+.scope-head .seg { flex: 1 1 auto; }
+.scope-label {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: var(--sp-1);
+}
+.scope-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.scope-canvas.vec { width: 160px; max-width: 100%; }
+/* Before the first capture there is nothing to show; dim the empty grids so
+   they read as placeholders rather than a black video frame. */
+.scope-idle { opacity: 0.35; pointer-events: none; }
+.scope-row { display: flex; gap: var(--sp-2); align-items: flex-start; margin-top: var(--sp-2); }
+.scope-readouts { flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.scope-stat { display: flex; justify-content: space-between; gap: var(--sp-1); font-size: var(--fs-sm); }
+.scope-stat span { color: var(--text-dim); }
+.scope-stat b { font-variant-numeric: tabular-nums; }
+.scope-stat.warn b { color: var(--danger); }
+
+/* ---- Synthesized sound library ---- */
+.sfx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.sfx-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding: var(--sp-1) var(--sp-2); }
+.sfx-name { font-size: var(--fs-sm); }
+.sfx-dur { font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr) !important; }
   .dock, .main > .inspector, .resizer-v { display: none; }

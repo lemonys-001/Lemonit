@@ -61,6 +61,7 @@ export function normalizeClip(clip: Clip): Clip {
     // Older projects predate mask rotation and freehand drawing.
     mask: clip.mask ? { ...clip.mask, rotation: clip.mask.rotation ?? 0 } : makeClip('').mask,
     draw: (clip as Partial<Clip>).draw ?? null,
+    enhance: (clip as Partial<Clip>).enhance ?? { denoise: 0, voice: false },
   };
 }
 
@@ -91,6 +92,7 @@ export function makeClip(trackId: string, partial?: Partial<Clip>): Clip {
     fadeIn: 0,
     fadeOut: 0,
     eq: { low: 0, mid: 0, high: 0 },
+    enhance: { denoise: 0, voice: false },
     text: null,
     draw: null,
     transitionOut: null,

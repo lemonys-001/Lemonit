@@ -1,11 +1,15 @@
 /** Effects tab: transitions, filter looks, LUTs. */
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useStore, useSelectedClips } from '../../state/store';
 import { TRANSITIONS, FILTER_PRESETS, defaultColor } from '../../lib/defaults';
 import { importFiles } from '../../engine/media';
 import type { TransitionType, ColorSettings } from '../../types';
 import { IconUpload, IconPalette } from '../Icons';
-import { Slider, InspRow, EmptyHint } from '../ui';
+import { Slider, InspRow, EmptyHint, Section } from '../ui';
+import { Scopes } from '../Scopes';
+import { matchClipColor, exportClipLut } from '../../lib/grading';
+import { lutExclusions } from '../../lib/grade';
+import { IconWave, IconDownload, IconTarget } from '../Icons';
 
 export function EffectsPanel() {
   const selected = useSelectedClips();
@@ -13,7 +17,11 @@ export function EffectsPanel() {
   const updateClip = useStore((s) => s.updateClip);
   const updateClipColor = useStore((s) => s.updateClipColor);
   const fileRef = useRef<HTMLInputElement>(null);
+  const project = useStore((s) => s.project);
+  const [refId, setRefId] = useState('');
+  const [matching, setMatching] = useState(false);
   const clip = selected[0];
+  const others = project.tracks.flatMap((t) => t.clips).filter((c) => c.id !== clip?.id && c.assetId);
   const luts = Object.values(assets).filter((a) => a.kind === 'lut');
 
   const applyTransition = (type: TransitionType) => {
@@ -94,6 +102,51 @@ export function EffectsPanel() {
           </div>
         )}
         <p className="small faint" style={{ marginTop: 8 }}>Fine-tune exposure, curves, temperature and more in the inspector → Color.</p>
+        {clip && (
+          <>
+            <button className="btn sm block" style={{ marginTop: 8 }} onClick={() => exportClipLut(clip)}>
+              <IconDownload /> Export this grade as .cube
+            </button>
+            {lutExclusions(clip.color).length > 0 && (
+              <p className="small faint" style={{ marginTop: 6 }}>
+                A LUT stores per-pixel colour only. Left out: {lutExclusions(clip.color).join(', ')}.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="panel-section">
+        <div className="panel-label"><IconTarget style={{ width: 13, height: 13, verticalAlign: -2 }} /> Match colour</div>
+        {!clip ? (
+          <p className="small faint">Select the clip you want to change.</p>
+        ) : others.length === 0 ? (
+          <p className="small faint">Add a second clip to use as the reference.</p>
+        ) : (
+          <>
+            <InspRow label="Reference">
+              <select className="input" value={refId} onChange={(e) => setRefId(e.target.value)}>
+                <option value="">Choose a clip…</option>
+                {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </InspRow>
+            <button className="btn sm block" disabled={!refId || matching} onClick={async () => {
+              setMatching(true);
+              try { await matchClipColor(clip.id, refId); } finally { setMatching(false); }
+            }}>
+              {matching ? 'Matching…' : `Match "${clip.name}" to reference`}
+            </button>
+            <p className="small faint" style={{ marginTop: 6 }}>
+              Replaces this clip’s exposure, contrast, temperature and tint. Curves and LUTs are left alone.
+            </p>
+          </>
+        )}
+      </div>
+
+      <div className="panel-section">
+        <Section title="Scopes" defaultOpen={false} extra={<IconWave style={{ width: 14, height: 14 }} />}>
+          <Scopes />
+        </Section>
       </div>
     </div>
   );

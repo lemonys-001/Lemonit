@@ -52,7 +52,7 @@ jobs:
 
       - name: Run engine + store + photo + GPU + packaging tests
         run: |
-          node scripts/ci-test.mjs store editing create serve photo graphs update native gpu a11y installers installsh
+          node scripts/ci-test.mjs store editing create grade serve photo graphs update native gpu a11y installers installsh
 
       - name: Generate desktop icons
         run: node scripts/make-desktop-icons.mjs

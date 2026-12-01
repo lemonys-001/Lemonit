@@ -7,6 +7,7 @@
  */
 import type { Clip, TransitionType } from '../types';
 import { hexToRgb, evalKeyframes, clamp, errorMessage } from '../lib/utils';
+import { curveTable } from '../lib/curves';
 import { QUAD_VS, CLIP_FS, BLIT_FS, TRANSITION_FS } from './shaders';
 import { createGL, gpuSummary, compatShader, GPUError } from './gpu';
 import type { CubeLUT } from '../db-lut';
@@ -416,27 +417,10 @@ export class Renderer {
     const data = new Uint8Array(256 * 4);
     const channels: ('r' | 'g' | 'b')[] = ['r', 'g', 'b'];
     channels.forEach((ch, ci) => {
-      const pts = [...clip.color.curves![ch]].sort((a, b) => a.x - b.x);
-      for (let i = 0; i < 256; i++) {
-        const x = i / 255;
-        let y = x;
-        if (pts.length >= 2) {
-          if (x <= pts[0].x) y = pts[0].y;
-          else if (x >= pts[pts.length - 1].x) y = pts[pts.length - 1].y;
-          else {
-            for (let j = 0; j < pts.length - 1; j++) {
-              if (x >= pts[j].x && x <= pts[j + 1].x) {
-                const t = (x - pts[j].x) / (pts[j + 1].x - pts[j].x || 1);
-                // smooth (catmull-rom-ish) interpolation via smoothstep
-                const s = t * t * (3 - 2 * t);
-                y = pts[j].y + (pts[j + 1].y - pts[j].y) * s;
-                break;
-              }
-            }
-          }
-        }
-        data[i * 4 + ci] = clamp(Math.round(y * 255), 0, 255);
-      }
+      // One shared interpolation with the CPU grade and both curve editors, so
+      // a straight line stays straight and the LUT export matches the preview.
+      const table = curveTable(clip.color.curves![ch]);
+      for (let i = 0; i < 256; i++) data[i * 4 + ci] = table[i];
     });
     for (let i = 0; i < 256; i++) data[i * 4 + 3] = 255;
     const tex = gl.createTexture()!;
@@ -658,6 +642,28 @@ export class Renderer {
     gl.uniform1f(this.u(this.blitProg, 'uOpacity'), 1);
     this.drawQuad();
     gl.disable(gl.BLEND);
+  }
+
+  /**
+   * Read the composited frame back as RGBA. Uses gl.readPixels rather than
+   * drawing the canvas into a 2D context, because the context ladder drops
+   * preserveDrawingBuffer on some tiled GPUs and drawImage would then be blank.
+   *
+   * Rows come back bottom-up (GL origin). Every consumer here is a statistic
+   * over all pixels, so row order does not matter; a spatial consumer would
+   * need to flip.
+   */
+  readFrame(): { width: number; height: number; data: Uint8Array } | null {
+    if (this.disposed || this.contextLost) return null;
+    const gl = this.gl;
+    const w = this.canvas.width, h = this.canvas.height;
+    if (!w || !h) return null;
+    const data = new Uint8Array(w * h * 4);
+    try {
+      this.bindFBO(null);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    } catch { return null; }
+    return { width: w, height: h, data };
   }
 
   endFrame() {
