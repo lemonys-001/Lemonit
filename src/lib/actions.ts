@@ -2,7 +2,7 @@
 import type { Asset, Clip } from '../types';
 import { useStore } from '../state/store';
 import { makeClip } from './defaults';
-import { projectDuration, uid, clamp, errorMessage } from './utils';
+import { projectDuration, uid, clamp, errorMessage, formatTime } from './utils';
 import { grabVideoFrame, getMediaURL } from '../engine/media';
 import { putMedia } from '../db';
 
@@ -157,7 +157,11 @@ export function trimStartToPlayhead(): void {
     });
     n++;
   }
-  s.toast(n ? `Trimmed start of ${n} clip${n > 1 ? 's' : ''} to playhead` : 'Put the playhead inside a selected clip', n ? 'success' : 'info');
+  s.toast(
+    n ? `Trimmed start of ${n} clip${n > 1 ? 's' : ''} — gap left behind. Press Q instead to ripple.`
+      : 'Put the playhead inside a selected clip',
+    n ? 'success' : 'info',
+  );
 }
 
 /** Trim the selected clips' OUT point to the playhead. */
@@ -173,7 +177,11 @@ export function trimEndToPlayhead(): void {
     s.updateClip(id, { duration: keep });
     n++;
   }
-  s.toast(n ? `Trimmed end of ${n} clip${n > 1 ? 's' : ''} to playhead` : 'Put the playhead inside a selected clip', n ? 'success' : 'info');
+  s.toast(
+    n ? `Trimmed end of ${n} clip${n > 1 ? 's' : ''} — gap left behind. Press W instead to ripple.`
+      : 'Put the playhead inside a selected clip',
+    n ? 'success' : 'info',
+  );
 }
 
 /**
@@ -205,6 +213,163 @@ export function razorAllTracks(): void {
   if (!ids.length) { s.toast('No clip under the playhead to cut', 'info'); return; }
   s.select(ids);
   splitAtPlayhead();
+}
+
+/**
+ * Ripple trim: trim to the playhead AND close the gap, so everything after the
+ * cut slides left. Plain trim (I/O) leaves a hole; this is the traditional
+ * Q / W pair.
+ */
+export function rippleTrimToPlayhead(side: 'start' | 'end'): void {
+  const s = useStore.getState();
+  const t = s.time;
+  let n = 0;
+  for (const id of s.selection) {
+    const track = s.project.tracks.find((tr) => tr.clips.some((c) => c.id === id));
+    const found = track?.clips.find((c) => c.id === id);
+    if (!track || !found || track.locked) continue;
+    if (side === 'start') {
+      const cut = t - found.start;
+      if (cut <= 0.02 || cut >= found.duration - 0.05) continue;
+      s.updateClip(id, { start: t, duration: found.duration - cut, in: found.in + cut * found.speed }, false);
+      // pull the clip and everything after it back to the old start
+      s.rippleDeleteRange(track.id, found.start, t);
+    } else {
+      const keep = t - found.start;
+      if (keep <= 0.05 || keep >= found.duration - 0.02) continue;
+      const oldEnd = found.start + found.duration;
+      s.updateClip(id, { duration: keep }, false);
+      s.rippleDeleteRange(track.id, t, oldEnd);
+    }
+    n++;
+  }
+  s.toast(
+    n ? `Ripple trimmed ${n} clip${n > 1 ? 's' : ''}` : 'Put the playhead inside a selected clip',
+    n ? 'success' : 'info',
+  );
+}
+
+/**
+ * Slide: move a clip along its track while its neighbours absorb the change,
+ * keeping the clip's own length and source frames intact. The clip slides into
+ * the previous clip's tail and out of the next clip's head.
+ */
+export function slideSelected(deltaSeconds: number): void {
+  const s = useStore.getState();
+  for (const id of s.selection) {
+    const track = s.project.tracks.find((tr) => tr.clips.some((c) => c.id === id));
+    const clip = track?.clips.find((c) => c.id === id);
+    if (!track || !clip || track.locked) continue;
+    const sorted = [...track.clips].sort((a, b) => a.start - b.start);
+    const i = sorted.findIndex((c) => c.id === id);
+    const prev = sorted[i - 1];
+    const next = sorted[i + 1];
+    if (!prev || !next) continue;
+    // neighbours must be touching, otherwise this is just a move
+    if (Math.abs(prev.start + prev.duration - clip.start) > 0.05) continue;
+    if (Math.abs(clip.start + clip.duration - next.start) > 0.05) continue;
+    const maxLeft = -(clip.duration - 0.1);
+    const maxRight = next.duration - 0.1;
+    const d = clamp(deltaSeconds, Math.max(maxLeft, -(prev.duration - 0.1)), maxRight);
+    if (Math.abs(d) < 1e-4) continue;
+    s.updateClip(prev.id, { duration: prev.duration + d }, false);
+    s.updateClip(next.id, { start: next.start + d, duration: next.duration - d, in: Math.max(0, next.in + d * next.speed) }, false);
+    s.moveClip(id, clip.start + d, track.id, false, 'free');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Clipboard. Session-scoped: copying survives tab switches but not a reload,
+// which matches how an NLE clipboard behaves.
+// ---------------------------------------------------------------------------
+let clipboard: { clip: Clip; trackKind: string }[] = [];
+
+export function clipboardSize(): number {
+  return clipboard.length;
+}
+
+export function copySelected(cut = false): void {
+  const s = useStore.getState();
+  if (!s.selection.length) { s.toast('Select a clip first', 'info'); return; }
+  const picked: { clip: Clip; trackKind: string }[] = [];
+  for (const tr of s.project.tracks) {
+    for (const c of tr.clips) {
+      if (s.selection.includes(c.id)) picked.push({ clip: structuredClone(c), trackKind: tr.kind });
+    }
+  }
+  picked.sort((a, b) => a.clip.start - b.clip.start);
+  clipboard = picked;
+  if (cut) s.removeClips(s.selection, false);
+  s.toast(`${cut ? 'Cut' : 'Copied'} ${picked.length} clip${picked.length > 1 ? 's' : ''}`, 'success');
+}
+
+/**
+ * Paste at the playhead. Insert (default) pushes later clips right so nothing
+ * is lost; overwrite drops the clips on top and cuts away what they cover.
+ */
+export function pasteAtPlayhead(overwrite = false): void {
+  const s = useStore.getState();
+  if (!clipboard.length) { s.toast('Clipboard is empty — copy a clip first', 'info'); return; }
+  const base = clipboard[0].clip.start;
+  const span = clipboard.reduce((m, e) => Math.max(m, e.clip.start + e.clip.duration), 0) - base;
+  const at = s.time;
+  const newIds: string[] = [];
+
+  for (const entry of clipboard) {
+    const state = useStore.getState();
+    let track = state.project.tracks.find((t) => t.kind === entry.trackKind && !t.locked);
+    if (!track) {
+      const tid = state.addTrack(entry.trackKind as never);
+      track = useStore.getState().project.tracks.find((t) => t.id === tid)!;
+    }
+    const start = at + (entry.clip.start - base);
+    if (!overwrite) {
+      // insert: shift everything from the playhead right by the pasted span
+      useStore.getState().commit((p) => {
+        const tr = p.tracks.find((x) => x.id === track!.id);
+        if (!tr) return;
+        for (const c of tr.clips) if (c.start >= at - 1e-3) c.start += span;
+      });
+    }
+    const id = useStore.getState().addClip(track.id, {
+      ...structuredClone(entry.clip),
+      id: uid('clip'),
+      trackId: track.id,
+      start,
+    });
+    if (overwrite) useStore.getState().moveClip(id, start, track.id, false, 'overwrite');
+    newIds.push(id);
+  }
+  useStore.getState().select(newIds);
+  useStore.getState().toast(`Pasted ${newIds.length} clip${newIds.length > 1 ? 's' : ''} at ${formatTime(at)}`, 'success');
+}
+
+/** Jump to the previous / next marker. */
+export function gotoMarker(dir: -1 | 1): void {
+  const s = useStore.getState();
+  const ms = [...s.project.markers].sort((a, b) => a - b);
+  if (!ms.length) { s.toast('No markers yet — press Shift+M to add one', 'info'); return; }
+  const next = dir > 0 ? ms.find((m) => m > s.time + 0.01) : [...ms].reverse().find((m) => m < s.time - 0.01);
+  if (next === undefined) { s.toast(dir > 0 ? 'No marker after the playhead' : 'No marker before the playhead', 'info'); return; }
+  s.setTime(next);
+}
+
+export function addMarkerAtPlayhead(): void {
+  const s = useStore.getState();
+  const t = Math.round(s.time * 1000) / 1000;
+  if (s.project.markers.some((m) => Math.abs(m - t) < 0.01)) { s.removeMarker(t); s.toast('Marker removed', 'info'); return; }
+  s.addMarker(t);
+  s.toast(`Marker at ${formatTime(t)}`, 'success');
+}
+
+/** Solo the track that owns the first selected clip. */
+export function soloSelectedTrack(): void {
+  const s = useStore.getState();
+  const sel = s.selection[0];
+  const tr = s.project.tracks.find((t) => t.clips.some((c) => c.id === sel));
+  if (!tr) { s.toast('Select a clip to solo its track', 'info'); return; }
+  s.toggleTrack(tr.id, 'solo');
+  s.toast(`${tr.name} ${useStore.getState().project.tracks.find((t) => t.id === tr.id)?.solo ? 'soloed' : 'unsoloed'}`, 'info');
 }
 
 export function selectAll(): void {

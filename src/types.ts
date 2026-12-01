@@ -130,6 +130,10 @@ export interface Track {
   muted: boolean;
   hidden: boolean;
   locked: boolean;
+  /** When any track is soloed, only soloed tracks are audible. */
+  solo: boolean;
+  /** Dip this track under other audible tracks (music bed under dialogue). */
+  duck: boolean;
   clips: Clip[];
 }
 
@@ -138,6 +142,8 @@ export interface ProjectSettings {
   height: number;
   fps: number;
   background: string;
+  /** How far a ducked track dips, in dB (negative). */
+  duckDb: number;
 }
 
 export interface Project {

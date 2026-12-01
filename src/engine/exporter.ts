@@ -293,7 +293,11 @@ async function runFFmpegExport(req: ExportRequest, dims: { width: number; height
       const bakeH = Math.round((bakeW / width) * height / 2) * 2;
       const bakeProject = { ...project, settings: { ...project.settings, width: bakeW, height: bakeH } };
       const canvas = document.createElement('canvas');
-      const renderer = new Renderer(canvas);
+      // alpha:true is essential. A baked overlay/text clip is composited over
+      // the base video, so its PNG sequence must keep transparency. With the
+      // default opaque drawing buffer every baked title painted a black rectangle
+      // over the whole frame and hid the video underneath.
+      const renderer = new Renderer(canvas, { alpha: true });
       renderer.setSize(bakeW, bakeH);
       const source = new ExportFrameSource();
       await source.prepare(bakeProject, assets, renderer);

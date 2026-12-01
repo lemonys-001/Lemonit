@@ -14,6 +14,7 @@
  *  - Audio is a pre-rendered WAV (Web Audio) or, when decoding fails, an
  *    FFmpeg-side atrim/atempo/amix graph.
  */
+import { isAudible, duckRegions, duckVolumeExpr } from '../lib/mix';
 import type { Asset, Clip, Project, Track } from '../types';
 import { clamp, round, projectDuration } from '../lib/utils';
 import { displaySize, needsBake } from './composite';
@@ -551,7 +552,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     } else if (opts.audioMode === 'fallback') {
       const audioLabels: string[] = [];
       for (const track of project.tracks) {
-        if (track.muted || track.kind === 'text') continue;
+        if (!isAudible(track, project.tracks)) continue;
         for (const clip of track.clips) {
           const asset = clip.assetId ? assets[clip.assetId] : null;
           if (!asset || !asset.hasAudio || asset.kind === 'image') continue;
@@ -564,6 +565,10 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
           let chain = `[${idx}:a]atrim=start=${n(s0)}:end=${n(Math.max(s0 + 0.02, s1))},asetpts=PTS-STARTPTS`;
           if (clip.reversed) chain += ',areverse';
           chain += atempoChain(speed);
+          if (track.duck) {
+            const regions = duckRegions(project.tracks, track.id).map(([a, b]) => [a - clip.start, b - clip.start] as [number, number]);
+            chain += `,volume=${duckVolumeExpr(regions, project.settings.duckDb ?? -12)}:eval=frame`;
+          }
           chain += `,volume=${n(clamp(clip.volume, 0, 2))}`;
           if (clip.fadeIn > 0) chain += `,afade=t=in:st=0:d=${n(clip.fadeIn)}`;
           if (clip.fadeOut > 0) chain += `,afade=t=out:st=${n(Math.max(0, clip.duration - clip.fadeOut))}:d=${n(clip.fadeOut)}`;

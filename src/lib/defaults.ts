@@ -99,7 +99,7 @@ export function makeTrack(kind: TrackKind, name?: string): Track {
   const names: Record<TrackKind, string> = {
     video: 'Video', overlay: 'Overlay', text: 'Text', audio: 'Audio',
   };
-  return { id: uid('trk'), kind, name: name ?? names[kind], muted: false, hidden: false, locked: false, clips: [] };
+  return { id: uid('trk'), kind, name: name ?? names[kind], muted: false, hidden: false, locked: false, solo: false, duck: false, clips: [] };
 }
 
 export function makeProject(name = 'Untitled project'): Project {
@@ -107,7 +107,7 @@ export function makeProject(name = 'Untitled project'): Project {
     id: uid('proj'),
     name,
     version: 1,
-    settings: { width: 1920, height: 1080, fps: 30, background: '#000000' },
+    settings: { width: 1920, height: 1080, fps: 30, background: '#000000', duckDb: -12 },
     tracks: [makeTrack('text', 'Text'), makeTrack('overlay', 'Overlay'), makeTrack('video', 'Video 1'), makeTrack('audio', 'Audio 1')],
     markers: [],
     createdAt: Date.now(),

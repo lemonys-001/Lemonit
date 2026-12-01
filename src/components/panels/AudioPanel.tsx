@@ -8,6 +8,7 @@ import { uid, formatDuration, errorMessage } from '../../lib/utils';
 import type { Asset } from '../../types';
 import { IconMusic, IconMic, IconUpload, IconWave, IconStop } from '../Icons';
 import { Slider, InspRow, Section, EmptyHint } from '../ui';
+import { isAudible } from '../../lib/mix';
 
 export function AudioPanel() {
   const assets = useStore((s) => s.assets);
@@ -19,6 +20,11 @@ export function AudioPanel() {
 
   const clip = selected.find((c) => c.assetId && assets[c.assetId]?.hasAudio);
   const updateClip = useStore((s) => s.updateClip);
+  const tracks = useStore((s) => s.project.tracks);
+  const toggleTrack = useStore((s) => s.toggleTrack);
+  const duckDb = useStore((s) => s.project.settings.duckDb);
+  const setSettings = useStore((s) => s.setSettings);
+  const mixTracks = tracks.filter((t) => t.kind !== 'text');
 
   const startVoiceover = async () => {
     const s = useStore.getState();
@@ -112,6 +118,44 @@ export function AudioPanel() {
       ) : (
         <EmptyHint icon={<IconWave />}>Select an audio or video clip to adjust its sound.</EmptyHint>
       )}
+
+      {/* Track mix lives here rather than in the track head so the timeline
+          keeps its one-row layout on phones. */}
+      <div className="panel-section">
+        <div className="panel-label">Track mix</div>
+        <Section title="Solo &amp; ducking" defaultOpen>
+          {mixTracks.map((t) => {
+            const audible = isAudible(t, tracks);
+            return (
+              <div key={t.id} className="mix-row">
+                <span className="mix-name" title={t.name}>{t.name}</span>
+                <button
+                  className={`chip ${t.solo ? 'active' : ''}`}
+                  onClick={() => toggleTrack(t.id, 'solo')}
+                  aria-pressed={t.solo}
+                  title="Solo — hear only soloed tracks"
+                >S</button>
+                <button
+                  className={`chip ${t.duck ? 'active' : ''}`}
+                  onClick={() => toggleTrack(t.id, 'duck')}
+                  aria-pressed={t.duck}
+                  title="Duck — dip this track while other tracks have sound"
+                >D</button>
+                {!audible && <span className="small faint mix-off">silent</span>}
+              </div>
+            );
+          })}
+          <InspRow label="Duck by">
+            <Slider value={duckDb} min={-24} max={0} step={1}
+              onChange={(v) => setSettings({ duckDb: Math.round(v) })}
+              format={(v) => `${v}dB`} />
+          </InspRow>
+          <p className="small faint">
+            Mark a music bed <b>D</b> and it dips under your other tracks automatically —
+            in the preview and in the export.
+          </p>
+        </Section>
+      </div>
     </div>
   );
 }

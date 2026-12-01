@@ -8,6 +8,7 @@ import type {
   Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease } from '../types';
 import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS, normalizeClip } from '../lib/defaults';
 import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils';
+import { resolveStart, overwriteRange } from '../lib/overlap';
 
 const MAX_HISTORY = 80;
 
@@ -42,6 +43,8 @@ export interface UIState {
    *  cannot be revived on the same canvas element, so recovery has to go
    *  through React the same way the manual "Try again" button does. */
   gpuRemount: number;
+  /** Go-to-time dialog (G). */
+  showGoto: boolean;
 }
 
 /** A destructive action awaiting the user's confirmation. */
@@ -58,6 +61,7 @@ interface Store {
   project: Project;
   assets: Record<string, Asset>;
   selection: string[];
+  shuttle: number;
   time: number;
   playing: boolean;
   zoom: number;          // px per second
@@ -93,7 +97,7 @@ interface Store {
   // ---- tracks ----
   addTrack: (kind: TrackKind) => string;
   removeTrack: (id: string) => void;
-  toggleTrack: (id: string, key: 'muted' | 'hidden' | 'locked') => void;
+  toggleTrack: (id: string, key: 'muted' | 'hidden' | 'locked' | 'solo' | 'duck') => void;
   renameTrack: (id: string, name: string) => void;
 
   // ---- clips ----
@@ -104,7 +108,10 @@ interface Store {
   splitAt: (t: number, clipIds?: string[]) => void;
   duplicateClips: (ids: string[]) => void;
   mergeClips: (ids: string[]) => void;
-  moveClip: (id: string, start: number, trackId: string, history?: boolean) => void;
+  /** Move a clip. 'resolve' stops it against its neighbours (a track is one
+   *  lane), 'overwrite' cuts away whatever the dropped range covers, 'free'
+   *  writes the raw position (used by paste/insert paths that already fit). */
+  moveClip: (id: string, start: number, trackId: string, history?: boolean, mode?: 'resolve' | 'overwrite' | 'free') => void;
   setKeyframe: (clipId: string, prop: KeyframeProp, t: number, v: number, ease?: Ease) => void;
   /** Change how a keyframe interpolates towards the next one. */
   setKeyframeEase: (clipId: string, prop: KeyframeProp, t: number, ease: Ease) => void;
@@ -116,6 +123,8 @@ interface Store {
   select: (ids: string[], additive?: boolean) => void;
   setTime: (t: number) => void;
   setPlaying: (p: boolean) => void;
+  /** J/K/L shuttle: signed speed multiplier, 0 = stopped. */
+  setShuttle: (n: number) => void;
   setZoom: (z: number) => void;
   setScrollX: (x: number) => void;
 
@@ -148,6 +157,7 @@ export const useStore = create<Store>((set, get) => ({
   project: makeProject(),
   assets: {},
   selection: [],
+  shuttle: 0,
   time: 0,
   playing: false,
   zoom: 60,
@@ -173,6 +183,7 @@ export const useStore = create<Store>((set, get) => ({
     pickMode: null,
     gpuError: null,
     gpuRemount: 0,
+    showGoto: false,
   },
   confirm: null,
   toasts: [],
@@ -246,7 +257,11 @@ export const useStore = create<Store>((set, get) => ({
     set({
       // Older saved projects predate fields like `perspective`; fill them in so
       // the renderer never reads undefined.
-      project: { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map(normalizeClip) })) },
+      project: {
+        ...p,
+        settings: { ...p.settings, duckDb: p.settings.duckDb ?? -12 },
+        tracks: p.tracks.map((t) => ({ ...t, solo: t.solo ?? false, duck: t.duck ?? false, clips: t.clips.map(normalizeClip) })),
+      },
       assets: Object.fromEntries(assets.map((a) => [a.id, a])),
       selection: [],
       time: 0,
@@ -431,18 +446,34 @@ export const useStore = create<Store>((set, get) => ({
     });
   },
 
-  moveClip: (id, start, trackId, history = true) => {
+  moveClip: (id, start, trackId, history = true, mode = 'resolve') => {
     const apply = (p: Project) => {
       const found = findClip(p, id);
       if (!found) return;
       const target = p.tracks.find((t) => t.id === trackId);
       if (!target || target.locked) return;
-      found.clip.start = Math.max(0, start);
+      const moving = found.clip;
+      const dest = target.clips.filter((c) => c.id !== id);
+      let next = Math.max(0, start);
+
+      if (mode === 'overwrite') {
+        // Shift-drag: the dropped range wins, neighbours are cut away.
+        const res = overwriteRange(dest, next, moving.duration, () => uid());
+        target.clips = res.keep.concat(res.extra);
+        if (res.remove.length) {
+          set({ selection: get().selection.filter((sid) => !res.remove.includes(sid)) });
+        }
+      } else if (mode === 'resolve') {
+        next = resolveStart(dest, moving.start, moving.duration, next, moving.duration);
+      }
+
+      moving.start = next;
       if (target.id !== found.track.id) {
         found.track.clips = found.track.clips.filter((c) => c.id !== id);
-        found.clip.trackId = target.id;
-        target.clips.push(found.clip);
+        moving.trackId = target.id;
       }
+      // overwrite rebuilt the lane without the moving clip, so put it back
+      if (!target.clips.some((c) => c.id === id)) target.clips.push(moving);
       target.clips.sort((a, b) => a.start - b.start);
       found.track.clips.sort((a, b) => a.start - b.start);
     };
@@ -541,7 +572,8 @@ export const useStore = create<Store>((set, get) => ({
     set({ selection: additive ? Array.from(new Set([...cur, ...ids])) : ids });
   },
   setTime: (t) => set({ time: Math.max(0, t) }),
-  setPlaying: (p) => set({ playing: p }),
+  setPlaying: (p) => set({ playing: p, shuttle: p ? (get().shuttle || 1) : 0 }),
+  setShuttle: (n) => set({ shuttle: n, playing: n !== 0 }),
   setZoom: (z) => set({ zoom: clamp(z, 6, 600) }),
   setScrollX: (x) => set({ scrollX: Math.max(0, x) }),
 

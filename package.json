@@ -13,6 +13,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "test:graphs": "node scripts/test-wasm.mjs --graphs",
     "test:store": "node scripts/test-store.mjs",
+    "test:editing": "node scripts/test-editing.mjs",
     "test:serve": "node scripts/test-serve.mjs",
     "test:photo": "node scripts/test-photo.mjs",
     "test:update": "node scripts/test-update.mjs",

@@ -14,6 +14,7 @@ import { Onboarding } from './components/Onboarding';
 import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
 import { MoreMenu } from './components/MoreMenu';
+import { GotoDialog } from './components/GotoDialog';
 import { isNativeApp } from './lib/appUpdate';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
@@ -169,6 +170,7 @@ export default function App() {
 
       <ContextMenu />
       <ConfirmDialog />
+      <GotoDialog />
       <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}

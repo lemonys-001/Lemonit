@@ -5,6 +5,7 @@
  * Audio graph (volume / fades / EQ) and composites every frame with the
  * WebGL renderer. Scrubbing seeks elements and re-renders on 'seeked'.
  */
+import { isAudible, duckRegions, duckGainAt } from '../lib/mix';
 import type { Clip, Project, Track } from '../types';
 import { useStore } from '../state/store';
 import { Renderer, type DrawItem } from './renderer';
@@ -135,9 +136,13 @@ export class Player {
       const s = useStore.getState();
       if (s.playing) {
         const dur = projectDuration(s.project.tracks);
-        let t = s.time + dt;
+        // J/K/L shuttle: signed multiplier. Reverse scrubs frames rather than
+        // playing media backwards (HTMLMediaElement cannot run in reverse).
+        const rate = s.shuttle || 1;
+        let t = s.time + dt * rate;
         if (t >= dur) { t = dur; s.setPlaying(false); }
-        s.setTime(t);
+        if (t <= 0 && rate < 0) { t = 0; s.setPlaying(false); }
+        s.setTime(Math.max(0, t));
         this.dirty = true;
       }
       if (this.dirty && this.renderer) {
@@ -292,7 +297,7 @@ export class Player {
     const t = s.time;
     // schedule reversed-clip audio from decoded buffers
     for (const track of s.project.tracks) {
-      if (track.muted || track.kind === 'text') continue;
+      if (!isAudible(track, s.project.tracks)) continue;
       for (const clip of track.clips) {
         if (clip.start <= t && t < clip.start + clip.duration && clip.reversed && clip.assetId) {
           void this.startReversedAudio(clip, t);
@@ -492,8 +497,22 @@ export class Player {
     }
     if (track.muted) el.muted = true;
 
-    el.playbackRate = clamp(clip.speed, 0.0625, 16);
-    if (playing && !clip.reversed) {
+    // Shuttle folds into the element rate. Reverse shuttle scrubs frames with
+    // the elements paused, because media elements cannot play backwards.
+    const shuttle = useStore.getState().shuttle || 1;
+    const reverseShuttle = shuttle < 0;
+    el.playbackRate = clamp(clip.speed * Math.abs(shuttle), 0.0625, 16);
+    if (reverseShuttle) {
+      if (!el.paused) el.pause();
+      if (m.audioNodes) m.audioNodes.gain.gain.value = 0;
+      el.muted = true;
+      if (Math.abs(el.currentTime - target) > 0.02 && !this.seeking.has(clip.id)) {
+        this.seeking.add(clip.id);
+        el.currentTime = target;
+        el.addEventListener('seeked', () => this.seeking.delete(clip.id), { once: true });
+      }
+    }
+    if (playing && !clip.reversed && !reverseShuttle) {
       if (el.paused) void el.play().catch(() => undefined);
       if (Math.abs(el.currentTime - target) > 0.18 && !this.seeking.has(clip.id)) {
         this.seeking.add(clip.id);
@@ -514,11 +533,16 @@ export class Player {
   }
 
   private clipVolume(clip: Clip, local: number, track: Track): number {
-    if (track.muted) return 0;
+    const tracks = useStore.getState().project.tracks;
+    if (!isAudible(track, tracks)) return 0;
     let v = evalKeyframes(clip.keyframes.volume, local, clip.volume);
     if (clip.fadeIn > 0 && local < clip.fadeIn) v *= local / clip.fadeIn;
     if (clip.fadeOut > 0 && local > clip.duration - clip.fadeOut) {
       v *= Math.max(0, (clip.duration - local) / clip.fadeOut);
+    }
+    if (track.duck) {
+      const db = useStore.getState().project.settings.duckDb ?? -12;
+      v *= duckGainAt(duckRegions(tracks, track.id), clip.start + local, db);
     }
     return clamp(v, 0, 2);
   }
