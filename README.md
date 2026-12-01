@@ -3,6 +3,8 @@
 **A free, local-first video & photo editor with on-device AI that runs entirely in your browser.**
 No backend. No accounts. No uploads. No watermark. Install it as an app on desktop, Android and iOS, and keep editing even when you're offline.
 
+> **v1.3** adds **wide format support** (MKV/AVI/ProRes/HEVC/RAW/PSD/SVG/Lottie import, AV1/VP9/Opus/ProRes/FLAC/PDF export, VFR/rotation/HDR auto-fix, XML/EDL/FCPXML/CapCut/VN interchange, SRT/VTT/ASS subtitles), **data safety** (crash recovery, restart-surviving undo, local backups, media relink, storage cleaner, low-end/battery/thermal modes), a full **settings panel** (accessibility, shortcut rebinding, 6-language switcher with RTL, opt-in privacy controls), and **GPL-3.0 licensing** with a complete dependency + asset audit.
+>
 > **v1.2** fixes the **mobile preview** (a reserved GLSL word broke the shader on phone GPUs), recovers from GPU resets, and adds a **Linux install script** plus **.deb / .rpm / AppImage / tar.gz**, **Windows installers** and **macOS .dmg** builds.
 >
 > **v1.1** adds a full **photo editor** (adjust, crop, looks, AI cutout & auto-enhance, PNG/JPEG/WebP export), **auto color** for video, smoother **object tracking**, a refined **mobile/touch** experience, and an **Android APK** that works offline and checks for updates in-app.
@@ -298,4 +300,28 @@ src/
 
 ## License
 
-MIT — do anything, no attribution required. Bundled components keep their own licenses (FFmpeg LGPL/GPL build flags per @ffmpeg/core, RNNoise BSD, model weights per their Hugging Face cards).
+**GPL-3.0-or-later** — free and open source, no paywalls, no watermark, no
+accounts, no tracking. The bundled FFmpeg is a GPL build (`--enable-gpl` with
+x264/x265), so the combined work is GPL; see [`LICENSING.md`](LICENSING.md) for
+the full rationale and the GPL-vs-MIT/Apache trade-off.
+
+- [`LICENSE`](LICENSE) — GPL-3.0 text
+- [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) — every dependency audited
+  for GPL-3.0 compatibility (reproducible via `npm run licenses`), plus the FFmpeg
+  constituent libraries and AI model licenses
+- [`ASSETS_LICENSES.md`](ASSETS_LICENSES.md) — per-asset licenses (OFL Inter font,
+  CC0 sound effects / LUTs / icons)
+- [`docs/codecs.md`](docs/codecs.md) — codec matrix, FFmpeg configure string, and
+  H.264/H.265/AAC patent notes (encumbered codecs are kept optional)
+
+Your projects and exported media are **yours** — the license covers the software,
+not what you create with it.
+
+## Community
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, checks, translations, good first issues
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — Contributor Covenant 2.1
+- [`ROADMAP.md`](ROADMAP.md) — public, community-driven roadmap
+- [Issue templates](.github/ISSUE_TEMPLATE) · [Pull request template](.github/PULL_REQUEST_TEMPLATE.md)
+- Optional [Support the project](https://github.com/sponsors/lemonys-001) link —
+  never a nag screen, never unlocks features (there is nothing to unlock).

@@ -15,7 +15,7 @@ import { clone, debounce, uid } from '../lib/utils';
 
 const MAX_HISTORY = 60;
 
-export type PhotoTool = 'adjust' | 'crop' | 'looks' | 'ai' | 'export';
+export type PhotoTool = 'adjust' | 'local' | 'crop' | 'looks' | 'ai' | 'export';
 
 interface PhotoStore {
   photos: PhotoMeta[];
@@ -107,8 +107,14 @@ export const usePhotoStore = create<PhotoStore>((set, get) => ({
     try {
       const rec = await loadPhotoProject();
       if (rec) {
+        // Older saved projects predate local adjustments; normalize so the
+        // renderer never has to guess whether `locals` exists.
+        const edits: Record<string, PhotoEdit> = {};
+        for (const [id, e] of Object.entries(rec.edits || {})) {
+          edits[id] = { ...defaultPhotoEdit(), ...(e as PhotoEdit), locals: (e as PhotoEdit)?.locals ?? [] };
+        }
         set({
-          photos: rec.photos, edits: rec.edits, activeId: rec.activeId,
+          photos: rec.photos, edits, activeId: rec.activeId,
           exportSettings: { ...defaultPhotoExport(), ...rec.exportSettings }, loaded: true,
         });
         return;

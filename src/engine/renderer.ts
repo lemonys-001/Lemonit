@@ -7,6 +7,7 @@
  */
 import type { Clip, TransitionType } from '../types';
 import { hexToRgb, evalKeyframes, clamp, errorMessage } from '../lib/utils';
+import { curveTable } from '../lib/curves';
 import { QUAD_VS, CLIP_FS, BLIT_FS, TRANSITION_FS } from './shaders';
 import { createGL, gpuSummary, compatShader, GPUError } from './gpu';
 import type { CubeLUT } from '../db-lut';
@@ -22,6 +23,8 @@ export interface DrawItem {
   transformOverride?: { x?: number; y?: number; scale?: number; rotation?: number };
   noBlend?: boolean;      // photo mode: write straight RGBA (preserve cutout alpha)
 }
+
+export const MASK_SHAPE_INDEX: Record<string, number> = { rect: 0, ellipse: 1, linear: 2, mirror: 3 };
 
 const BLEND_INDEX: Record<string, number> = {
   normal: 0, screen: 1, multiply: 2, overlay: 3, add: 4, darken: 5, lighten: 6,
@@ -103,6 +106,12 @@ export class Renderer {
   private onRestored!: () => void;
   /** Notified when the context is lost (false) or restored (true). */
   onContextChange: ((ok: boolean) => void) | null = null;
+  /**
+   * Preview-only quality reduction (low-end / battery saver / thermal guard).
+   * Skips the expensive per-pixel blur/sharpen/vignette passes. The exporter
+   * creates its own Renderer with this left false, so exports are never degraded.
+   */
+  cheapEffects = false;
 
   constructor(public canvas: HTMLCanvasElement, opts?: { alpha?: boolean }) {
     this.gl = createGL(canvas, { alpha: opts?.alpha ?? false });
@@ -414,27 +423,10 @@ export class Renderer {
     const data = new Uint8Array(256 * 4);
     const channels: ('r' | 'g' | 'b')[] = ['r', 'g', 'b'];
     channels.forEach((ch, ci) => {
-      const pts = [...clip.color.curves![ch]].sort((a, b) => a.x - b.x);
-      for (let i = 0; i < 256; i++) {
-        const x = i / 255;
-        let y = x;
-        if (pts.length >= 2) {
-          if (x <= pts[0].x) y = pts[0].y;
-          else if (x >= pts[pts.length - 1].x) y = pts[pts.length - 1].y;
-          else {
-            for (let j = 0; j < pts.length - 1; j++) {
-              if (x >= pts[j].x && x <= pts[j + 1].x) {
-                const t = (x - pts[j].x) / (pts[j + 1].x - pts[j].x || 1);
-                // smooth (catmull-rom-ish) interpolation via smoothstep
-                const s = t * t * (3 - 2 * t);
-                y = pts[j].y + (pts[j + 1].y - pts[j].y) * s;
-                break;
-              }
-            }
-          }
-        }
-        data[i * 4 + ci] = clamp(Math.round(y * 255), 0, 255);
-      }
+      // One shared interpolation with the CPU grade and both curve editors, so
+      // a straight line stays straight and the LUT export matches the preview.
+      const table = curveTable(clip.color.curves![ch]);
+      for (let i = 0; i < 256; i++) data[i * 4 + ci] = table[i];
     });
     for (let i = 0; i < 256; i++) data[i * 4 + 3] = 255;
     const tex = gl.createTexture()!;
@@ -568,9 +560,11 @@ export class Renderer {
     gl.uniform1f(U('uTemperature'), c.temperature);
     gl.uniform1f(U('uTint'), c.tint);
     gl.uniform1f(U('uGamma'), c.gamma);
-    gl.uniform1f(U('uVignette'), c.vignette);
-    gl.uniform1f(U('uBlur'), c.blur);
-    gl.uniform1f(U('uSharpen'), c.sharpen);
+    // In the reduced-quality preview tier these per-pixel passes are skipped;
+    // the exporter's renderer keeps cheapEffects false so output is unaffected.
+    gl.uniform1f(U('uVignette'), this.cheapEffects ? 0 : c.vignette);
+    gl.uniform1f(U('uBlur'), this.cheapEffects ? 0 : c.blur);
+    gl.uniform1f(U('uSharpen'), this.cheapEffects ? 0 : c.sharpen);
     const opacity = item.opacityOverride ?? evalKeyframes(clip.keyframes.opacity, item.localTime, clip.opacity);
     gl.uniform1f(U('uOpacity'), clamp(opacity, 0, 1));
     gl.uniform1i(U('uBlend'), needsDest ? blendIdx : 0);
@@ -580,7 +574,8 @@ export class Renderer {
     gl.uniform1f(U('uChromaSim'), clip.chroma.similarity * 0.6);
     gl.uniform1f(U('uChromaSmooth'), clip.chroma.smooth * 0.3);
     gl.uniform1i(U('uMaskOn'), clip.mask.enabled ? 1 : 0);
-    gl.uniform1i(U('uMaskShape'), clip.mask.shape === 'ellipse' ? 1 : 0);
+    gl.uniform1i(U('uMaskShape'), MASK_SHAPE_INDEX[clip.mask.shape] ?? 0);
+    gl.uniform1f(U('uMaskRot'), (clip.mask.rotation * Math.PI) / 180);
     gl.uniform1i(U('uMaskInvert'), clip.mask.invert ? 1 : 0);
     gl.uniform4f(U('uMaskRect'), clip.mask.x, 1 - clip.mask.y - clip.mask.h, clip.mask.w, clip.mask.h);
     gl.uniform1f(U('uMaskFeather'), clip.mask.feather);
@@ -655,6 +650,28 @@ export class Renderer {
     gl.uniform1f(this.u(this.blitProg, 'uOpacity'), 1);
     this.drawQuad();
     gl.disable(gl.BLEND);
+  }
+
+  /**
+   * Read the composited frame back as RGBA. Uses gl.readPixels rather than
+   * drawing the canvas into a 2D context, because the context ladder drops
+   * preserveDrawingBuffer on some tiled GPUs and drawImage would then be blank.
+   *
+   * Rows come back bottom-up (GL origin). Every consumer here is a statistic
+   * over all pixels, so row order does not matter; a spatial consumer would
+   * need to flip.
+   */
+  readFrame(): { width: number; height: number; data: Uint8Array } | null {
+    if (this.disposed || this.contextLost) return null;
+    const gl = this.gl;
+    const w = this.canvas.width, h = this.canvas.height;
+    if (!w || !h) return null;
+    const data = new Uint8Array(w * h * 4);
+    try {
+      this.bindFBO(null);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    } catch { return null; }
+    return { width: w, height: h, data };
   }
 
   endFrame() {

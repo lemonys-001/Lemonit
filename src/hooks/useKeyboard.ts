@@ -7,6 +7,7 @@ import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll,
   rippleTrimToPlayhead, slideSelected, copySelected, pasteAtPlayhead,
   gotoMarker, addMarkerAtPlayhead, soloSelectedTrack } from '../lib/actions';
 import { projectDuration, downloadBlob, clamp } from '../lib/utils';
+import { handleCustomKey, loadKeymap } from '../lib/keymap';
 
 /** Elements that own their own Space/Enter/Arrow behaviour. */
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]';
@@ -23,7 +24,10 @@ export function useKeyboard() {
 
       // A dialog owns the keyboard while it is open: its own handler does
       // Escape/Tab, and shortcuts must not fire at the project behind it.
-      if (s.confirm || s.ui.showProjects || s.ui.showOnboarding || s.ui.showShortcuts || s.ui.showModelManager || s.ui.showGoto || s.ui.sheet) return;
+      if (s.confirm || s.ui.showProjects || s.ui.showOnboarding || s.ui.showShortcuts || s.ui.showModelManager || s.ui.showGoto || s.ui.showSettings || s.ui.showPalette || s.ui.sheet || s.ui.screen === 'home') return;
+
+      // User-rebound shortcuts run first, and a reassigned default stops firing.
+      if (handleCustomKey(e, loadKeymap())) return;
 
       // Never steal activation keys from a focused control — Space on a
       // button must press that button, not toggle playback.
@@ -52,6 +56,8 @@ export function useKeyboard() {
         return;
       }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); s.redo(); return; }
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); s.setUI({ showPalette: !s.ui.showPalette }); return; }
+      if (mod && e.key === ',') { e.preventDefault(); s.setUI({ showSettings: !s.ui.showSettings }); return; }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void import('../engine/projectIO').then((m) => m.exportProjectFile(true).then((b) => downloadBlob(b, `${s.project.name}.lemonit`))); return; }
       if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); s.setTab('export'); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (s.selection.length) s.duplicateClips(s.selection); return; }
@@ -102,6 +108,12 @@ export function useKeyboard() {
         case 'r': case 'R': if (!mod) reverseSelected(); break;
         case 'm': case 'M': {
           if (e.shiftKey) { e.preventDefault(); addMarkerAtPlayhead(); break; }
+          // Alt+M places the mask on the canvas; plain M still mutes the track.
+          if (e.altKey && !mod) {
+            e.preventDefault();
+            if (s.selection.length) s.setUI({ stageTool: s.ui.stageTool === 'mask' ? 'select' : 'mask' });
+            break;
+          }
           const sel = s.selection[0];
           if (sel) { const tr = s.project.tracks.find((t) => t.clips.some((c) => c.id === sel)); if (tr) s.toggleTrack(tr.id, 'muted'); }
           break;
@@ -121,6 +133,13 @@ export function useKeyboard() {
           break;
         }
         case 'g': case 'G': if (!mod) { e.preventDefault(); s.setUI({ showGoto: true }); } break;
+        // Canvas tools. Toggle so the same key both enters and leaves the mode.
+        case 'c': case 'C':
+          if (!mod && !e.altKey && s.selection.length) { e.preventDefault(); s.setUI({ stageTool: s.ui.stageTool === 'crop' ? 'select' : 'crop' }); }
+          break;
+        case 'b': case 'B':
+          if (!mod && !e.altKey) { e.preventDefault(); s.setUI({ tab: 'draw', stageTool: s.ui.stageTool === 'draw' ? 'select' : 'draw' }); }
+          break;
         case 'q': case 'Q': if (!mod) { e.preventDefault(); rippleTrimToPlayhead('start'); } break;
         case 'w': case 'W': if (!mod) { e.preventDefault(); rippleTrimToPlayhead('end'); } break;
         // Markers: Shift+M toggles one at the playhead, [ / ] jump between them.
@@ -129,7 +148,7 @@ export function useKeyboard() {
         case '?': s.setUI({ showShortcuts: true }); break;
         case 'Escape':
           s.select([]);
-          s.setUI({ contextMenu: null, sheet: null, pickMode: null });
+          s.setUI({ contextMenu: null, sheet: null, pickMode: null, stageTool: 'select' });
           break;
       }
     };

@@ -2,12 +2,14 @@
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
 import { saveProject } from '../db';
-import { debounce, errorMessage } from '../lib/utils';
+import { errorMessage } from '../lib/utils';
+import { loadPrefs } from '../lib/prefs';
 
 /** Only nag once per failure streak, not on every keystroke. */
 let warned = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
 
-const persist = debounce(() => {
+function persistNow() {
   const { project, assets, setUI, toast, ui } = useStore.getState();
   // Do not write the placeholder project that exists before IndexedDB answers:
   // it created empty duplicate "Untitled project" rows on slow devices.
@@ -30,11 +32,18 @@ const persist = debounce(() => {
         toast(`Autosave failed: ${msg}. Export a .lemonit file to keep your work.`, 'error');
       }
     });
-}, 1200);
+}
+
+/** Read the delay fresh each time so the settings slider takes effect at once. */
+function schedulePersist() {
+  if (timer) clearTimeout(timer);
+  const ms = Math.round(loadPrefs().autosaveSeconds * 1000);
+  timer = setTimeout(persistNow, ms);
+}
 
 export function useAutosave() {
   const project = useStore((s) => s.project);
   const assets = useStore((s) => s.assets);
   const loaded = useStore((s) => s.ui.projectLoaded);
-  useEffect(() => { if (loaded) persist(); }, [project, assets, loaded]);
+  useEffect(() => { if (loaded) schedulePersist(); }, [project, assets, loaded]);
 }

@@ -5,6 +5,8 @@ import { player } from '../engine/player';
 import { formatTime, projectDuration } from '../lib/utils';
 import { IconPlay, IconPause, IconPrev, IconNext, IconFilm } from './Icons';
 import { GpuError } from './GpuError';
+import { StageOverlay } from './StageOverlay';
+import { IconCrop, IconMask, IconBrush, IconTarget } from './Icons';
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -23,6 +25,9 @@ export function Preview() {
   const [canvasKey, setCanvasKey] = useState(0);
   const pickMode = useStore((s) => s.ui.pickMode);
   const assets = useStore((s) => s.assets);
+  const stageTool = useStore((s) => s.ui.stageTool);
+  const setUI = useStore((s) => s.setUI);
+  const selection = useStore((s) => s.selection);
 
   const onCanvasClick = (e: React.MouseEvent) => {
     if (!pickMode) return;
@@ -107,6 +112,7 @@ export function Preview() {
             (visibility only) so the GPU context is never torn down. */}
         <div className={`preview-canvas-wrap ${!hasContent && !gpuError ? 'empty' : ''}`} ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
           <canvas key={canvasKey} ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
+          {hasContent && !gpuError && !pickMode && <StageOverlay width={fit.w} height={fit.h} />}
           {pickMode && <div className="badge" style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)' }}>Click the object to track</div>}
           {!hasContent && !gpuError && (
             <div className="preview-empty">
@@ -132,6 +138,21 @@ export function Preview() {
         <button className="icon-btn" onClick={() => step(1)} title="Next frame (→)" aria-label="Next frame"><IconNext style={{ opacity: 0.6 }} /></button>
         <button className="icon-btn" onClick={() => { setPlaying(false); setTime(duration); }} title="End (End)" aria-label="Go to end"><IconNext /></button>
         <div className="time-display"><b>{formatTime(time, true, fps)}</b> / {formatTime(duration, true, fps)}</div>
+        <div className="stage-tools" role="group" aria-label="Canvas tool">
+          {([
+            { id: 'select', label: 'Select', icon: <IconTarget /> },
+            { id: 'crop', label: 'Crop', icon: <IconCrop /> },
+            { id: 'mask', label: 'Mask', icon: <IconMask /> },
+            { id: 'draw', label: 'Draw', icon: <IconBrush /> },
+          ] as const).map((t) => (
+            <button key={t.id} className={`icon-btn${stageTool === t.id ? ' active' : ''}`}
+              disabled={t.id !== 'select' && t.id !== 'draw' && selection.length === 0}
+              onClick={() => setUI({ stageTool: stageTool === t.id ? 'select' : t.id })}
+              title={`${t.label} on the frame`} aria-label={`${t.label} tool`} aria-pressed={stageTool === t.id}>
+              {t.icon}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

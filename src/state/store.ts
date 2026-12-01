@@ -4,13 +4,39 @@
  * UI state live outside history.
  */
 import { create } from 'zustand';
+import type { CrashReport } from '../lib/dataSafety';
+import { withUsage, type AiUsage } from '../lib/aiLabel';
+import {
+  DEFAULT_SAFETY_PREFS, decideTier as decideTierImpl, detectDevice, loadSafetyPrefs,
+  type DeviceProfile, type PerformanceState, type PowerState, type SafetyPrefs, type TierDecision,
+} from '../lib/deviceProfile';
 import type {
-  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease } from '../types';
+  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease, StageTool, DrawStroke } from '../types';
 import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS, normalizeClip } from '../lib/defaults';
+import { neighbourTrack } from '../lib/layers';
+import { drawRenderer } from '../engine/drawRender';
 import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils';
 import { resolveStart, overwriteRange } from '../lib/overlap';
 
 const MAX_HISTORY = 80;
+
+export interface SafetyState {
+  prefs: SafetyPrefs;
+  device: DeviceProfile;
+  power: PowerState;
+  perf: PerformanceState;
+  decision: TierDecision;
+}
+
+function initialSafety(): SafetyState {
+  const prefs = typeof localStorage === 'undefined' ? DEFAULT_SAFETY_PREFS : loadSafetyPrefs();
+  const device = typeof navigator === 'undefined'
+    ? { mobile: false, cores: 8, memoryGB: 8, lowEnd: false, reasons: [] }
+    : detectDevice();
+  const power: PowerState = { supported: false, charging: true, level: 1, dischargingMinutes: null };
+  const perf: PerformanceState = { frameMs: 0, droppedRatio: 0, throttled: false, reason: '' };
+  return { prefs, device, power, perf, decision: decideTierImpl(prefs, device, power, perf) };
+}
 
 export interface UIState {
   mode: 'video' | 'photo';
@@ -45,6 +71,17 @@ export interface UIState {
   gpuRemount: number;
   /** Go-to-time dialog (G). */
   showGoto: boolean;
+  showPalette: boolean;
+  /** Settings / data-safety modal. */
+  showSettings: boolean;
+  /** Home screen vs the editor. The app opens on Home until a project is chosen. */
+  screen: 'home' | 'editor';
+  /** What the on-canvas overlay is manipulating. */
+  stageTool: StageTool;
+  /** Active crop aspect preset id ('free' = unlocked). */
+  cropAspect: string;
+  /** Brush settings for the drawing tool. */
+  brush: { color: string; width: number; opacity: number; erase: boolean };
 }
 
 /** A destructive action awaiting the user's confirmation. */
@@ -74,6 +111,10 @@ interface Store {
   past: Project[];
   future: Project[];
   mediaVersion: number;  // bump to signal engine that assets changed
+  /** Device/battery/thermal state that drives the preview quality tier. */
+  safety: SafetyState;
+  /** Set when the previous session ended without a clean close. */
+  crash: CrashReport | null;
 
   // ---- history ----
   commit: (fn: (p: Project) => void, label?: string) => void;
@@ -92,6 +133,10 @@ interface Store {
 
   // ---- assets ----
   addAsset: (a: Asset) => void;
+  /** Patch asset metadata (probe results, relink, provenance) without history. */
+  updateAsset: (id: string, patch: Partial<Asset>) => void;
+  /** Append an AI-provenance entry to a clip and/or asset (no undo noise). */
+  recordAiUsage: (target: { clipId?: string; assetId?: string }, feature: AiUsage['feature'], model?: string) => void;
   removeAsset: (id: string) => void;
 
   // ---- tracks ----
@@ -117,6 +162,14 @@ interface Store {
   setKeyframeEase: (clipId: string, prop: KeyframeProp, t: number, ease: Ease) => void;
   removeKeyframe: (clipId: string, prop: KeyframeProp, t: number) => void;
   addTextClip: (style: Partial<ReturnType<typeof defaultText>>, at?: number) => string;
+  /** Create (or reuse) a freehand-drawing clip at the playhead. */
+  addDrawClip: (at?: number, duration?: number) => string;
+  /** Commit one finished brush stroke to a drawing clip. */
+  addStroke: (clipId: string, stroke: DrawStroke) => void;
+  undoStroke: (clipId: string) => void;
+  clearDraw: (clipId: string) => void;
+  /** Bring a layer forward (+1) or send it back (-1) in paint order. */
+  moveLayer: (clipId: string, dir: 1 | -1) => boolean;
   rippleDeleteRange: (trackId: string, from: number, to: number) => void;
 
   // ---- selection / playback ----
@@ -133,10 +186,12 @@ interface Store {
   setMode: (m: 'video' | 'photo') => void;
   setTab: (t: TabId) => void;
   toggleTheme: () => void;
-  toast: (text: string, kind?: Toast['kind'], progress?: number) => number;
+  toast: (text: string, kind?: Toast['kind'], progress?: number, durationMs?: number) => number;
   updateToast: (id: number, patch: Partial<Toast>) => void;
   dismissToast: (id: number) => void;
   setBusy: (b: { label: string; progress: number } | null) => void;
+  setSafety: (patch: Partial<SafetyState>) => void;
+  setCrash: (c: CrashReport | null) => void;
   /** Open the shared confirmation dialog. */
   askConfirm: (req: ConfirmRequest) => void;
   closeConfirm: () => void;
@@ -184,6 +239,17 @@ export const useStore = create<Store>((set, get) => ({
     gpuError: null,
     gpuRemount: 0,
     showGoto: false,
+    showPalette: false,
+    showSettings: false,
+    // Remember where the user left off: a returning editor session reopen
+    // straight into the timeline, a first run lands on Home.
+    screen: (() => {
+      try { return localStorage.getItem('lemonit-screen') === 'editor' ? 'editor' : 'home'; }
+      catch { return 'home'; }
+    })(),
+    stageTool: 'select',
+    cropAspect: 'free',
+    brush: { color: '#f5d90a', width: 0.012, opacity: 1, erase: false },
   },
   confirm: null,
   toasts: [],
@@ -191,6 +257,8 @@ export const useStore = create<Store>((set, get) => ({
   past: [],
   future: [],
   mediaVersion: 0,
+  safety: initialSafety(),
+  crash: null,
 
   commit: (fn) => {
     const { project, past } = get();
@@ -278,6 +346,21 @@ export const useStore = create<Store>((set, get) => ({
   removeMarker: (t) => get().commit((p) => { p.markers = p.markers.filter((m) => Math.abs(m - t) > 0.01); }),
 
   addAsset: (a) => set({ assets: { ...get().assets, [a.id]: a }, mediaVersion: get().mediaVersion + 1 }),
+  updateAsset: (id, patch) => {
+    const a = get().assets[id];
+    if (!a) return;
+    set({ assets: { ...get().assets, [id]: { ...a, ...patch } }, mediaVersion: get().mediaVersion + 1 });
+  },
+  recordAiUsage: (target, feature, model) => {
+    if (target.clipId) {
+      const found = findClip(get().project, target.clipId);
+      if (found) get().updateClip(target.clipId, { ai: withUsage(found.clip.ai, feature, model) }, false);
+    }
+    if (target.assetId) {
+      const a = get().assets[target.assetId];
+      if (a) get().updateAsset(target.assetId, { ai: withUsage(a.ai, feature, model) });
+    }
+  },
   removeAsset: (id) => {
     const assets = { ...get().assets };
     delete assets[id];
@@ -527,6 +610,88 @@ export const useStore = create<Store>((set, get) => ({
     return id;
   },
 
+  addDrawClip: (at, duration) => {
+    const { project, time, addClip, addTrack, selection } = get();
+    // Reuse the drawing clip under the playhead so continued sketching adds to
+    // the same layer instead of stacking a new clip per stroke.
+    const start = at ?? time;
+    const existing = project.tracks
+      .flatMap((t) => t.clips)
+      .find((c) => c.draw && start >= c.start - 0.001 && start < c.start + c.duration);
+    if (existing) { set({ selection: [existing.id] }); return existing.id; }
+    let track = project.tracks.find((t) => t.kind === 'overlay' && t.clips.some((c) => c.draw));
+    if (!track) track = project.tracks.find((t) => t.kind === 'overlay' && !t.clips.length);
+    if (!track) {
+      const id = addTrack('overlay');
+      get().commit((p) => { const t = p.tracks.find((x) => x.id === id); if (t) t.name = 'Drawing'; });
+      track = get().project.tracks.find((t) => t.id === id);
+    }
+    if (!track) return selection[0] ?? '';
+    const id = addClip(track.id, {
+      name: 'Drawing',
+      start,
+      duration: duration ?? 4,
+      draw: { strokes: [], reveal: 0 },
+      colorTag: '#b8f135',
+    });
+    set({ selection: [id] });
+    return id;
+  },
+
+  addStroke: (clipId, stroke) => {
+    if (stroke.points.length < 2) return;
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const c = tr.clips.find((x) => x.id === clipId);
+        if (c?.draw) { c.draw = { ...c.draw, strokes: [...c.draw.strokes, stroke] }; return; }
+      }
+    });
+    drawRenderer.forget(clipId);
+  },
+
+  undoStroke: (clipId) => {
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const c = tr.clips.find((x) => x.id === clipId);
+        if (c?.draw) { c.draw = { ...c.draw, strokes: c.draw.strokes.slice(0, -1) }; return; }
+      }
+    });
+    drawRenderer.forget(clipId);
+  },
+
+  clearDraw: (clipId) => {
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const c = tr.clips.find((x) => x.id === clipId);
+        if (c?.draw) { c.draw = { ...c.draw, strokes: [] }; return; }
+      }
+    });
+    drawRenderer.forget(clipId);
+  },
+
+  moveLayer: (clipId, dir) => {
+    const { project } = get();
+    const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
+    if (!clip) return false;
+    const target = neighbourTrack(project, clip, dir);
+    if (!target) return false;
+    get().commit((p) => {
+      for (const tr of p.tracks) {
+        const i = tr.clips.findIndex((c) => c.id === clipId);
+        if (i >= 0) {
+          const [moved] = tr.clips.splice(i, 1);
+          moved.trackId = target.id;
+          const dest = p.tracks.find((t) => t.id === target.id);
+          // Land clear of anything already occupying that lane at this time.
+          moved.start = resolveStart(dest?.clips ?? [], moved.start, moved.duration, moved.start, moved.duration);
+          dest?.clips.push(moved);
+          return;
+        }
+      }
+    });
+    return true;
+  },
+
   rippleDeleteRange: (trackId, from, to) => {
     const dur = to - from;
     if (dur <= 0.01) return;
@@ -577,7 +742,12 @@ export const useStore = create<Store>((set, get) => ({
   setZoom: (z) => set({ zoom: clamp(z, 6, 600) }),
   setScrollX: (x) => set({ scrollX: Math.max(0, x) }),
 
-  setUI: (patch) => set({ ui: { ...get().ui, ...patch } }),
+  setUI: (patch) => {
+    if (patch.screen) {
+      try { localStorage.setItem('lemonit-screen', patch.screen); } catch { /* private mode */ }
+    }
+    set({ ui: { ...get().ui, ...patch } });
+  },
   setMode: (m) => {
     localStorage.setItem('lemonit-mode', m);
     set({ ui: { ...get().ui, mode: m, sheet: null } });
@@ -596,10 +766,10 @@ export const useStore = create<Store>((set, get) => ({
     set({ ui: { ...get().ui, theme } });
   },
 
-  toast: (text, kind = 'info', progress) => {
+  toast: (text, kind = 'info', progress, durationMs) => {
     const id = ++toastId;
     set({ toasts: [...get().toasts.slice(-3), { id, text, kind, progress }] });
-    if (kind !== 'progress') setTimeout(() => get().dismissToast(id), 4200);
+    if (kind !== 'progress') setTimeout(() => get().dismissToast(id), durationMs ?? 4200);
     return id;
   },
   updateToast: (id, patch) => set({ toasts: get().toasts.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),
@@ -607,6 +777,8 @@ export const useStore = create<Store>((set, get) => ({
   askConfirm: (req) => set({ confirm: req }),
   closeConfirm: () => set({ confirm: null }),
   setBusy: (b) => set({ busy: b }),
+  setSafety: (patch) => set({ safety: { ...get().safety, ...patch } }),
+  setCrash: (c) => set({ crash: c }),
   setExportSettings: (patch) => set({ exportSettings: { ...get().exportSettings, ...patch } }),
 }));
 

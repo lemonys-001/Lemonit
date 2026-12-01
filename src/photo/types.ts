@@ -1,6 +1,7 @@
 /** Photo-editor data model. Edits are pure JSON; pixels live in IndexedDB. */
 import type { ColorSettings } from '../types';
 import { defaultColor } from '../lib/defaults';
+import type { LocalAdjust } from './locals';
 
 export interface PhotoMeta {
   id: string;
@@ -24,6 +25,8 @@ export interface PhotoEdit {
   flipH: boolean;
   flipV: boolean;
   preset: string;           // id of the active look (for UI highlight)
+  /** Masked local adjustments, applied in order over the global grade. */
+  locals: LocalAdjust[];
 }
 
 export interface PhotoExportSettings {
@@ -42,6 +45,7 @@ export function defaultPhotoEdit(): PhotoEdit {
     flipH: false,
     flipV: false,
     preset: 'none',
+    locals: [],
   };
 }
 

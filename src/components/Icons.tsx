@@ -79,3 +79,8 @@ export const IconEraser = (p: P) => <svg {...base(p)}><path d="M4 15l7-7 6 6-5 5
 export const IconAutoFix = (p: P) => <svg {...base(p)}><path d="M5 3v4M3 5h4M6 17v4M4 19h4M13 3l2.5 6.5L22 12l-6.5 2.5L13 21l-2.5-6.5L4 12l6.5-2.5z" /></svg>;
 export const IconStraighten = (p: P) => <svg {...base(p)}><path d="M3 17L17 3M3 17h6M3 17v-6" /><path d="M7 17a8 8 0 0 1 8-8" strokeDasharray="2 2" /></svg>;
 export const IconLemon = (p: P) => <svg viewBox="0 0 24 24" fill="none" {...p}><path d="M16.5 3.5c2 0 4 2 4 4 0 5-4 11-9.5 13-3 1-6-1-6.5-4C3.5 11 9 4.5 14 3.7c.8-.1 1.7-.2 2.5-.2z" fill="#f5d90a" /><path d="M16.5 3.5c2 0 4 2 4 4 0 5-4 11-9.5 13-3 1-6-1-6.5-4C3.5 11 9 4.5 14 3.7c.8-.1 1.7-.2 2.5-.2z" stroke="#c9a800" strokeWidth="1" /><path d="M8 13c2-3 5-5.5 8-6.5" stroke="#fffbe6" strokeWidth="1.4" strokeLinecap="round" /></svg>;
+export const IconBrush = (p: P) => <svg {...base(p)}><path d="M4 20c2.5.5 4.5-.5 5.5-2.5.7-1.4.3-2.6-.6-3.4-.9-.8-2.2-.9-3.3-.2C3.9 15 3.5 17.5 4 20z" /><path d="M9.5 14.5L19 5a2.1 2.1 0 0 1 3 3l-9.5 9.5" /></svg>;
+export const IconHome = (p: P) => <svg {...base(p)}><path d="M4 11l8-7 8 7" /><path d="M6 10v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9" /><path d="M10 20v-6h4v6" /></svg>;
+export const IconArrowUp = (p: P) => <svg {...base(p)}><path d="M12 19V5M6 11l6-6 6 6" /></svg>;
+export const IconArrowDown = (p: P) => <svg {...base(p)}><path d="M12 5v14M6 13l6 6 6-6" /></svg>;
+export const IconSearch = (p: P) => <svg {...base(p)}><circle cx="11" cy="11" r="7" /><path d="M20 20l-4.3-4.3" /></svg>;

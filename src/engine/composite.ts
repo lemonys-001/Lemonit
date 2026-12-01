@@ -84,7 +84,22 @@ export function frameOps(project: Project, assets: Record<string, Asset>, t: num
 }
 
 /** Which clips need a PNG-sequence bake for FFmpeg export (too complex for filters). */
-export function needsBake(clip: Clip, track: Track): boolean {
+/**
+ * True for clips that rasterize to a project-sized RGBA canvas (titles and
+ * freehand drawings) rather than referencing a media asset. They share one
+ * overlay path in the exporter, which is what keeps drawings pixel-identical
+ * between preview and export.
+ */
+export function isRasterOverlay(clip: Clip): boolean {
+  return !!clip.text || !!clip.draw;
+}
+
+/**
+ * @param isBase true for the bottom video track. That chain is opaque yuv420p
+ * with no mask filter, so anything the base chain cannot express has to be
+ * baked through the GPU compositor instead of silently exporting wrong pixels.
+ */
+export function needsBake(clip: Clip, track: Track, isBase = false): boolean {
   if (track.kind === 'audio') return false;
   const kf = clip.keyframes;
   if (kf.scale?.length || kf.rotation?.length || kf.opacity?.length) return true;
@@ -100,7 +115,13 @@ export function needsBake(clip: Clip, track: Track): boolean {
                 pin.br[0] || pin.br[1] || pin.bl[0] || pin.bl[1])) return true;
   }
   if (clip.text && ['pop', 'rise', 'typewriter', 'slide'].includes(clip.text.animation)) return true;
+  // An animated draw-on cannot be a single still PNG; bake the sequence.
+  if (clip.draw && clip.draw.reveal > 0) return true;
   if (clip.blend !== 'normal' && track.kind !== 'video') return true;
+  // A mask on the base track used to be dropped entirely: baseSegment has no
+  // maskChain, so the preview showed an ellipse while the export wrote the full
+  // frame. Route it through the bake, which is the same shader the preview uses.
+  if (isBase && clip.mask.enabled) return true;
   return false;
 }
 

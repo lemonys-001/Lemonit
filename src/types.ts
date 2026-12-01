@@ -61,12 +61,39 @@ export interface ChromaSettings {
   smooth: number;     // 0..1
 }
 
+/** 'linear' is a soft half-plane split; 'mirror' keeps a symmetric band. */
+export type MaskShape = 'rect' | 'ellipse' | 'linear' | 'mirror';
+
 export interface MaskSettings {
   enabled: boolean;
-  shape: 'rect' | 'ellipse';
+  shape: MaskShape;
   x: number; y: number; w: number; h: number; // normalized 0..1 in clip space
   feather: number;  // 0..0.5
   invert: boolean;
+  /** Degrees, about the mask centre. */
+  rotation: number;
+}
+
+/**
+ * One freehand brush stroke. Points are normalized to the PROJECT frame
+ * (0..1), flat [x0,y0,x1,y1,...] so a long stroke stays cheap to clone and
+ * serialize. Width is a fraction of project height, so a stroke keeps its
+ * weight when the project resolution changes.
+ */
+export interface DrawStroke {
+  id: string;
+  points: number[];
+  color: string;
+  width: number;
+  opacity: number;
+  /** Eraser strokes punch holes in earlier strokes instead of adding ink. */
+  erase: boolean;
+}
+
+export interface DrawSettings {
+  strokes: DrawStroke[];
+  /** Seconds to draw the strokes on, in order. 0 = fully visible immediately. */
+  reveal: number;
 }
 
 export interface TextStyle {
@@ -87,6 +114,9 @@ export interface TextStyle {
 }
 
 export interface EQSettings { low: number; mid: number; high: number } // dB, -12..12
+
+/** Cleanup applied identically in preview and export (lib/audioEnhance.ts). */
+export interface AudioEnhanceSettings { denoise: number; voice: boolean }
 
 export interface Clip {
   id: string;
@@ -117,10 +147,17 @@ export interface Clip {
   fadeIn: number;    // seconds
   fadeOut: number;
   eq: EQSettings;
+  enhance: AudioEnhanceSettings;
   // text / sticker
   text: TextStyle | null;
+  /** Freehand drawing overlay. Like text, it rasterizes to a project-sized
+   *  RGBA canvas, so preview and export share one code path. */
+  draw: DrawSettings | null;
   transitionOut: { type: TransitionType; duration: number } | null;
   colorTag: string;
+  /** On-device AI features that produced or altered this clip. Optional so
+   *  projects written before provenance tracking still load unchanged. */
+  ai?: import('./lib/aiLabel').AiUsage[];
 }
 
 export interface Track {
@@ -171,13 +208,26 @@ export interface Asset {
   thumb: string | null;  // small data-URL
   proxyOf: string | null; // if this asset is a proxy, the original asset id
   createdAt: number;
+  /** Where a converted import came from (RAW preview, PSD composite, HEIC…). */
+  origin?: { format: string; label: string; note?: string };
+  /** Technical facts read from the container, when probed. */
+  probe?: {
+    vfr: boolean; rotation: number; color: string; bitDepth: number;
+    container: string; videoCodec: string; audioCodec: string;
+  };
+  /** Set when auto-fix produced a corrected copy. */
+  fixedFrom?: string;
+  ai?: import('./lib/aiLabel').AiUsage[];
 }
 
-export type TabId = 'edit' | 'audio' | 'text' | 'effects' | 'ai' | 'export';
+export type TabId = 'edit' | 'layers' | 'audio' | 'text' | 'draw' | 'effects' | 'ai' | 'export';
+
+/** What the on-canvas overlay is manipulating. */
+export type StageTool = 'select' | 'crop' | 'mask' | 'draw';
 export type Theme = 'dark' | 'light';
 
 export interface ExportSettings {
-  format: 'mp4' | 'webm' | 'gif' | 'mp3';
+  format: import('./lib/formats').ExportFormatId;
   resolution: '480p' | '720p' | '1080p' | '1440p' | '4k' | 'source';
   fps: number;
   bitrateMbps: number;

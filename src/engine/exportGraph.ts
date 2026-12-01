@@ -15,9 +15,10 @@
  *    FFmpeg-side atrim/atempo/amix graph.
  */
 import { isAudible, duckRegions, duckVolumeExpr } from '../lib/mix';
+import type { ExportFormatId } from '../lib/formats';
 import type { Asset, Clip, Project, Track } from '../types';
 import { clamp, round, projectDuration } from '../lib/utils';
-import { displaySize, needsBake } from './composite';
+import { displaySize, needsBake, isRasterOverlay } from './composite';
 
 export interface GraphInput {
   name: string;
@@ -35,7 +36,7 @@ export interface GraphOptions {
   fps: number;
   rangeStart: number;
   duration: number;
-  format: 'mp4' | 'webm' | 'gif' | 'mp3';
+  format: ExportFormatId;
   bitrateMbps: number;
   quality: 'low' | 'medium' | 'high';
   audioMode: 'wav' | 'fallback' | 'none';
@@ -212,15 +213,30 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     if (!clip.mask.enabled) return '';
     const m = clip.mask;
     const feather = Math.max(1, m.feather * Math.min(w, h));
+    const ccx = (m.x + m.w / 2) * w, ccy = (m.y + m.h / 2) * h;
+    const cx = n(ccx), cy = n(ccy);
+    // Match the shader: rotate the sample into the mask's frame before testing
+    // the shape, so a rotated mask exports the same pixels the preview showed.
+    let X = 'X', Y = 'Y';
+    if (Math.abs(m.rotation) > 0.01) {
+      const rad = (m.rotation * Math.PI) / 180;
+      const cs = n(Math.cos(rad)), sn = n(Math.sin(rad));
+      X = `(${cx}+(X-${cx})*${cs}+(Y-${cy})*${sn})`;
+      Y = `(${cy}-(X-${cx})*${sn}+(Y-${cy})*${cs})`;
+    }
     let expr: string;
     if (m.shape === 'rect') {
       const L = n(m.x * w), T = n(m.y * h), R = n((m.x + m.w) * w), B = n((m.y + m.h) * h);
-      expr = `255*clip(min(min(X-${L},${R}-X),min(Y-${T},${B}-Y))/${n(feather)},0,1)`;
-    } else {
-      const cx = n((m.x + m.w / 2) * w), cy = n((m.y + m.h / 2) * h);
+      expr = `255*clip(min(min(${X}-${L},${R}-${X}),min(${Y}-${T},${B}-${Y}))/${n(feather)},0,1)`;
+    } else if (m.shape === 'ellipse') {
       const rx = n(Math.max(1, m.w * w / 2)), ry = n(Math.max(1, m.h * h / 2));
       const fr = n(Math.max(1, Math.min(m.w * w, m.h * h) / 2));
-      expr = `255*clip((1-sqrt(pow((X-${cx})/${rx},2)+pow((Y-${cy})/${ry},2)))*${fr}/${n(feather)},0,1)`;
+      expr = `255*clip((1-sqrt(pow((${X}-${cx})/${rx},2)+pow((${Y}-${cy})/${ry},2)))*${fr}/${n(feather)},0,1)`;
+    } else if (m.shape === 'linear') {
+      expr = `255*clip((${cy}-${Y})/${n(feather)},0,1)`;
+    } else {
+      const half = n(Math.max(1, (m.h * h) / 2));
+      expr = `255*clip((${half}-abs(${Y}-${cy}))/${n(feather)},0,1)`;
     }
     if (m.invert) expr = `255-(${expr})`;
     return `,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${expr}'`;
@@ -290,7 +306,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
   // ---- overlay segment (display size, rgba) ----
   const overlaySegment = (clip: Clip, track: Track, preExt: number, postExt: number): { label: string; dur: number; w: number; h: number } | null => {
     const asset = clip.assetId ? assets[clip.assetId] : null;
-    const isText = !!clip.text;
+    const isText = isRasterOverlay(clip);
     const { w: dw, h: dh } = displaySize(clip, asset, W, H, isText);
     const segDur = clip.duration + preExt + postExt;
     const out = lbl('os');
@@ -370,7 +386,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
 
   let acc: string | null = null;
   let accDur = 0;
-  const needVideo = format !== 'mp3';
+  const needVideo = !AUDIO_ONLY.has(format);
 
   if (needVideo) {
     const baseTrack = videoTracks[0] ?? null;
@@ -382,7 +398,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
       for (let i = 0; i < clips.length - 1; i++) {
         const A = clips[i], B = clips[i + 1];
         // a baked clip is a full-frame render; xfade padding would double-apply its animation
-        if (needsBake(A, baseTrack) || needsBake(B, baseTrack)) continue;
+        if (needsBake(A, baseTrack, true) || needsBake(B, baseTrack, true)) continue;
         if (A.transitionOut && Math.abs(B.start - (A.start + A.duration)) < 0.05) {
           postExt.set(A.id, A.transitionOut.duration / 2);
           preExt.set(B.id, A.transitionOut.duration / 2);
@@ -410,7 +426,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
         // warp — the export did not match the preview. Anything the filters
         // cannot express is rendered by the same GPU compositor the preview uses.
         let seg: { label: string; dur: number } | null;
-        if (needsBake(clip, baseTrack)) {
+        if (needsBake(clip, baseTrack, true)) {
           const bk = bakedSegment(clip, baseTrack);
           if (!bk) continue;
           const flat = lbl('bsb');
@@ -424,7 +440,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
         if (acc === null) { acc = seg.label; accDur = seg.dur; }
         else {
           const prev = clips[i - 1];
-          const trans = prev?.transitionOut && !needsBake(prev, baseTrack) && !needsBake(clip, baseTrack)
+          const trans = prev?.transitionOut && !needsBake(prev, baseTrack, true) && !needsBake(clip, baseTrack, true)
             && Math.abs(clip.start - (prev.start + prev.duration)) < 0.05 ? prev.transitionOut : null;
           const o = lbl('bx');
           if (trans) {
@@ -544,7 +560,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
 
   // ---- audio ----
   let audioMap: string[] = [];
-  if (format !== 'gif') {
+  if (format !== 'gif' && !AUDIO_ONLY.has(format)) {
     if (opts.audioMode === 'wav') {
       const idx = inputs.length;
       inputs.push({ name: 'mix.wav', args: ['-i', 'mix.wav'], kind: 'audio' });
@@ -592,13 +608,21 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
   // ---- output args ----
   const outputArgs: string[] = [];
   const crf = quality === 'high' ? 19 : quality === 'medium' ? 23 : 28;
-  if (format === 'mp4') {
+  // AV1 and VP9 are WebCodecs-only in this build; if we ended up here the
+  // exporter already fell back, so encode the closest supported codec.
+  const base = format === 'mp4-av1' ? 'mp4' : format === 'webm-vp9' ? 'webm' : format;
+  if (base === 'mov-prores') {
+    outputArgs.push('-map', `[${acc}]`, ...audioMap,
+      '-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le',
+      '-vendor', 'apl0');
+    if (audioMap.length) outputArgs.push('-c:a', 'pcm_s16le');
+  } else if (base === 'mp4') {
     outputArgs.push('-map', `[${acc}]`, ...audioMap,
       '-c:v', 'libx264', '-preset', 'veryfast',
       '-b:v', `${n(bitrateMbps)}M`, '-maxrate', `${n(bitrateMbps * 1.4)}M`, '-bufsize', `${n(bitrateMbps * 2)}M`,
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
     if (audioMap.length) outputArgs.push('-c:a', 'aac', '-b:a', '192k');
-  } else if (format === 'webm') {
+  } else if (base === 'webm') {
     // VP8: the single-thread wasm core cannot allocate VP9's lookahead buffers.
     outputArgs.push('-map', `[${acc}]`, ...audioMap,
       '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
@@ -608,11 +632,11 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     // hung the whole export. libvorbis encodes the same mix cleanly and is a
     // standard WebM audio codec.
     if (audioMap.length) outputArgs.push('-c:a', 'libvorbis', '-b:a', '160k');
-  } else if (format === 'gif') {
+  } else if (base === 'gif') {
     const gifFps = Math.min(fps, 15);
     outputArgs.push('-map', `[${acc}]`);
     return { inputs, filterGraph: chains.join(';\n'), outputArgs, textClips, bakeClips, warnings, gif: { fps: gifFps, width: W, videoLabel: acc! } };
-  } else if (format === 'mp3') {
+  } else if (base === 'mp3') {
     const br = quality === 'high' ? '320k' : quality === 'medium' ? '192k' : '128k';
     if (!audioMap.length) {
       // silence so the file is still valid
@@ -626,5 +650,8 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
 
   return { inputs, filterGraph: chains.join(';\n'), outputArgs, textClips, bakeClips, warnings };
 }
+
+/** Formats with no video stream at all. */
+export const AUDIO_ONLY = new Set<ExportFormatId>(['mp3', 'wav', 'flac', 'ogg', 'opus', 'm4a']);
 
 export { projectDuration };

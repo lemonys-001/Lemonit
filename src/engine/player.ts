@@ -8,9 +8,12 @@
 import { isAudible, duckRegions, duckGainAt } from '../lib/mix';
 import type { Clip, Project, Track } from '../types';
 import { useStore } from '../state/store';
+import { previewSize } from '../lib/deviceProfile';
 import { Renderer, type DrawItem } from './renderer';
 import { gpuProbe } from './gpu';
 import { textRenderer } from './textRender';
+import { drawRenderer } from './drawRender';
+import { buildEnhanceChain, type EnhanceChain } from '../lib/audioEnhance';
 import { getMediaURL, previewAssetId } from './media';
 import { getLut } from '../db-lut';
 import { clamp, evalKeyframes, projectDuration } from '../lib/utils';
@@ -22,7 +25,12 @@ interface ClipMedia {
   assetId: string;
   srcLoaded: boolean;
   lastUsed: number;
-  audioNodes?: { src: MediaElementAudioSourceNode; gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode };
+  audioNodes?: {
+    src: MediaElementAudioSourceNode; gain: GainNode;
+    low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode;
+    /** Cleanup chain, rebuilt only when its settings actually change. */
+    enhance?: EnhanceChain | null; enhanceKey?: string;
+  };
   /** Set when the WebAudio graph could not be built, so EQ is unavailable. */
   audioGraphFailed?: boolean;
   audioGraphTries?: number;
@@ -50,6 +58,21 @@ export class Player {
   private disposed = false;
   private lutLoaded = new Set<string>();
   private unsubscribe: (() => void) | null = null;
+
+  /**
+   * Preview resolution follows the quality tier (low-end mode, battery saver,
+   * thermal guard). Export always renders at full project resolution.
+   */
+  private applyPreviewSize() {
+    const s = useStore.getState();
+    const { width, height } = previewSize(
+      s.project.settings.width, s.project.settings.height,
+      s.safety.decision, s.safety.prefs.maxPreviewPixels,
+    );
+    this.renderer?.setSize(width, height);
+    if (this.renderer) this.renderer.cheapEffects = s.safety.decision.cheapEffects;
+    this.dirty = true;
+  }
   private lastProject: Project | null = null;
   private seeking = new Set<string>();
 
@@ -113,7 +136,7 @@ export class Player {
       useStore.getState().toast('Preview unavailable — see the details in the preview area', 'error');
     }
     const { project } = useStore.getState();
-    this.renderer?.setSize(project.settings.width, project.settings.height);
+    this.applyPreviewSize();
     this.unsubscribe = useStore.subscribe((s, prev) => {
       if (s.project !== prev.project || s.mediaVersion !== prev.mediaVersion || s.time !== prev.time) {
         this.dirty = true;
@@ -123,8 +146,9 @@ export class Player {
         else this.pauseAll();
       }
       if (s.project.settings.width !== prev.project.settings.width ||
-          s.project.settings.height !== prev.project.settings.height) {
-        this.renderer?.setSize(s.project.settings.width, s.project.settings.height);
+          s.project.settings.height !== prev.project.settings.height ||
+          s.safety.decision !== prev.safety.decision) {
+        this.applyPreviewSize();
       }
     });
     this.lastTick = performance.now();
@@ -147,6 +171,11 @@ export class Player {
       }
       if (this.dirty && this.renderer) {
         this.dirty = false;
+        this.renderAt(useStore.getState().time);
+      } else if (this.captureWanted && this.onCapture && this.renderer && !this.rendering) {
+        // A scope needs the CURRENT frame even while paused. Without this the
+        // scopes would stay blank until the user pressed play, which is exactly
+        // when they are least useful.
         this.renderAt(useStore.getState().time);
       }
       this.evict(now);
@@ -225,6 +254,27 @@ export class Player {
    * user set Bass, pressed play, and heard unprocessed audio. Now the failure
    * is recorded, retried once with a fresh element, and reported.
    */
+  /**
+   * (Re)wire the cleanup chain between the EQ and the gain. The nodes are
+   * rebuilt only when the settings change, because reconnecting a live graph
+   * every frame would click.
+   */
+  private wireEnhance(m: ClipMedia, clip?: Clip) {
+    const n = m.audioNodes;
+    if (!n || !this.audioCtx) return;
+    const settings = clip?.enhance;
+    const key = settings ? `${settings.denoise.toFixed(3)}:${settings.voice ? 1 : 0}` : 'off';
+    if (n.enhanceKey === key) return;
+    try { n.high.disconnect(); } catch { /* already detached */ }
+    if (n.enhance) {
+      try { n.enhance.output.disconnect(); } catch { /* already detached */ }
+    }
+    n.enhance = buildEnhanceChain(this.audioCtx, settings);
+    n.enhanceKey = key;
+    if (n.enhance) { n.high.connect(n.enhance.input); n.enhance.output.connect(n.gain); }
+    else n.high.connect(n.gain);
+  }
+
   private connectAudio(m: ClipMedia) {
     if (m.audioNodes || !this.audioCtx) return;
     try {
@@ -236,9 +286,10 @@ export class Player {
       mid.type = 'peaking'; mid.frequency.value = 1200; mid.Q.value = 0.9;
       const high = this.audioCtx.createBiquadFilter();
       high.type = 'highshelf'; high.frequency.value = 5000;
-      src.connect(low); low.connect(mid); mid.connect(high); high.connect(gain);
+      src.connect(low); low.connect(mid); mid.connect(high);
       gain.connect(this.audioCtx.destination);
       m.audioNodes = { src, gain, low, mid, high };
+      this.wireEnhance(m);
       m.audioGraphFailed = false;
     } catch (e) {
       m.audioGraphFailed = true;
@@ -256,6 +307,22 @@ export class Player {
 
   /** Warn once per session, not on every frame. */
   private audioGraphWarned = false;
+
+  /**
+   * Frame capture for the scopes. Read back only when something asks for it —
+   * readPixels stalls the pipeline, so doing it every frame would cost the
+   * preview its frame rate.
+   */
+  private captureWanted = false;
+  private rendering = false;
+  onCapture: ((f: { width: number; height: number; data: Uint8Array }) => void) | null = null;
+  requestCapture() { this.captureWanted = true; }
+  private takeCapture() {
+    if (!this.captureWanted || !this.onCapture) { this.captureWanted = false; return; }
+    this.captureWanted = false;
+    const f = this.renderer?.readFrame();
+    if (f) this.onCapture(f);
+  }
   private reportAudioGraphFailure() {
     if (this.audioGraphWarned) return;
     this.audioGraphWarned = true;
@@ -273,6 +340,9 @@ export class Player {
       m.audioNodes?.low.disconnect();
       m.audioNodes?.mid.disconnect();
       m.audioNodes?.high.disconnect();
+      if (m.audioNodes?.enhance) {
+        try { m.audioNodes.enhance.input.disconnect(); m.audioNodes.enhance.output.disconnect(); } catch { /* gone */ }
+      }
       m.audioNodes?.gain.disconnect();
       m.audioNodes = undefined;
       m.reversedSource?.stop();
@@ -377,6 +447,11 @@ export class Player {
   private async renderAt(t: number) {
     const r = this.renderer;
     if (!r) return;
+    this.rendering = true;
+    try { await this.renderFrame(r, t); } finally { this.rendering = false; }
+  }
+
+  private async renderFrame(r: Renderer, t: number) {
     const s = useStore.getState();
     const { project } = s;
     const playing = s.playing;
@@ -424,6 +499,7 @@ export class Player {
       }
     }
     r.endFrame();
+    this.takeCapture();
   }
 
   private async itemFor(
@@ -433,6 +509,15 @@ export class Player {
     const s = useStore.getState();
     const asset = clip.assetId ? s.assets[clip.assetId] : null;
     const local = clamp(t - clip.start, 0, clip.duration);
+
+    // While the crop or mask box is being dragged, show the WHOLE source frame
+    // instead of the already-cropped/masked result. Otherwise the user would be
+    // dragging a box over pixels that are already hidden, with no way to see
+    // what they are about to crop back in. The overlay draws the dimmed offcut.
+    if (s.ui.stageTool !== 'select' && s.ui.stageTool !== 'draw' && s.selection.includes(clip.id)) {
+      if (s.ui.stageTool === 'crop') clip = { ...clip, crop: { l: 0, t: 0, r: 0, b: 0 } };
+      else if (s.ui.stageTool === 'mask') clip = { ...clip, mask: { ...clip.mask, enabled: false } };
+    }
 
     // text / sticker
     if (clip.text) {
@@ -451,6 +536,18 @@ export class Player {
           y: evalKeyframes(clip.keyframes.y, local, clip.y) + tr.dy,
           scale: evalKeyframes(clip.keyframes.scale, local, clip.scale) * tr.scale,
         },
+      };
+    }
+    // freehand drawing: same project-sized RGBA canvas contract as text
+    if (clip.draw) {
+      const dr = drawRenderer.render(clip, s.project.settings.width, s.project.settings.height, local);
+      return {
+        source: dr.canvas,
+        srcW: s.project.settings.width,
+        srcH: s.project.settings.height,
+        clip,
+        localTime: local,
+        sourceVersion: dr.version,
       };
     }
     if (!asset) return null;
@@ -487,6 +584,7 @@ export class Player {
       m.audioNodes.low.gain.value = clip.eq.low;
       m.audioNodes.mid.gain.value = clip.eq.mid;
       m.audioNodes.high.gain.value = clip.eq.high;
+      this.wireEnhance(m, clip);
       // The element must not stay muted from an earlier track-mute: the graph
       // branch never touched el.muted, so unmuting a track left it silent.
       el.muted = false;

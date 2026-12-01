@@ -14,9 +14,30 @@ import { ExportFrameSource } from './frameSource';
 import { frameOps } from './composite';
 import { Renderer } from './renderer';
 import { TextRenderer } from './textRender';
+import { DrawRenderer } from './drawRender';
 import { getMediaBlob, getMediaURL } from './media';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../lib/defaults';
 import { clamp, projectDuration } from '../lib/utils';
+import { exportAudioOnly, exportOpus, exportPdf, exportSequence, exportStill } from './exportExtras';
+import { exportFormat, type ExportFormatId } from '../lib/formats';
+import { buildProvenance, provenanceLine } from '../lib/aiLabel';
+
+export const APP_VERSION = '1.3.0';
+
+/** WebCodecs codec strings per container choice. */
+export function webCodecsCodec(format: ExportFormatId): { container: 'mp4' | 'webm'; codec: string; muxer: 'avc' | 'V_VP8' | 'V_VP9' | 'V_AV1' } {
+  switch (format) {
+    case 'webm': return { container: 'webm', codec: 'vp8', muxer: 'V_VP8' };
+    case 'webm-vp9': return { container: 'webm', codec: 'vp09.00.10.08', muxer: 'V_VP9' };
+    case 'mp4-av1': return { container: 'mp4', codec: 'av01.0.04M.08', muxer: 'V_AV1' };
+    default: return { container: 'mp4', codec: 'avc1.42003e', muxer: 'avc' };
+  }
+}
+
+/** The format we fall back to when an engine cannot produce the chosen one. */
+export function fallbackFormat(format: ExportFormatId): ExportFormatId {
+  return format === 'mp4-av1' ? 'mp4' : format === 'webm-vp9' ? 'webm' : format;
+}
 
 export interface ExportRequest {
   project: Project;
@@ -48,7 +69,7 @@ export function computeExportDims(project: Project, settings: ExportSettings): {
   return { width: clamp(w, 16, 7680), height: clamp(h, 16, 7680) };
 }
 
-export async function webCodecsSupport(format: 'mp4' | 'webm', width: number, height: number, bitrate: number, fps: number): Promise<boolean> {
+export async function webCodecsSupport(format: ExportFormatId, width: number, height: number, bitrate: number, fps: number): Promise<boolean> {
   if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') return false;
   try {
     const vcodec = format === 'mp4' ? 'avc1.42003e' : 'vp8';
@@ -75,29 +96,62 @@ export async function exportProject(req: ExportRequest): Promise<ExportResult> {
   const hasAudioClips = project.tracks.some((t) => !t.muted && t.kind !== 'text' &&
     t.clips.some((c) => c.assetId && assets[c.assetId]?.hasAudio));
 
-  // ---- MP3: audio only, always FFmpeg ----
+  const spec = exportFormat(settings.format);
+  const extras = { project, assets, settings, rangeStart, duration, onProgress, signal, appVersion: APP_VERSION };
+
+  // ---- audio-only: WAV straight from the mix, others through FFmpeg ----
   if (settings.format === 'mp3') {
     onProgress('Rendering audio', 0.05);
     const audio = await renderTimelineAudio(project, assets, rangeStart, duration, (p) => onProgress('Rendering audio', 0.05 + p * 0.4));
     const blob = await runFFmpegExport(req, { width, height }, audio, null);
     return { blob, filename: `${baseName}.mp3`, engine: 'FFmpeg.wasm' };
   }
-
-  // ---- choose engine ----
-  let useWebCodecs = false;
-  if (settings.format === 'mp4' || settings.format === 'webm') {
-    if (settings.engine === 'webcodecs') useWebCodecs = true;
-    else if (settings.engine === 'auto') useWebCodecs = await webCodecsSupport(settings.format, width, height, bitrate, fps);
+  if (settings.format === 'opus') {
+    const { blob, engine } = await exportOpus(extras);
+    return { blob, filename: `${baseName}.webm`, engine };
+  }
+  if (settings.format === 'wav' || settings.format === 'flac' || settings.format === 'ogg' || settings.format === 'm4a') {
+    const { blob, engine } = await exportAudioOnly(extras);
+    return { blob, filename: `${baseName}.${spec?.ext ?? 'wav'}`, engine };
   }
 
-  if (useWebCodecs && (settings.format === 'mp4' || settings.format === 'webm')) {
+  // ---- stills, sequences and PDF: straight from the compositor ----
+  if (settings.format === 'png') {
+    const blob = await exportStill(extras, { width, height });
+    return { blob, filename: `${baseName}.png`, engine: 'Compositor (GPU)' };
+  }
+  if (settings.format === 'png-sequence' || settings.format === 'jpeg-sequence') {
+    const blob = await exportSequence(extras, { width, height });
+    return { blob, filename: `${baseName}-${settings.format === 'png-sequence' ? 'png' : 'jpeg'}-sequence.zip`, engine: 'Compositor (GPU)' };
+  }
+  if (settings.format === 'pdf') {
+    const blob = await exportPdf(extras, { width, height });
+    return { blob, filename: `${baseName}.pdf`, engine: 'Compositor (GPU)' };
+  }
+
+  // ---- choose engine ----
+  const isVideoContainer = settings.format === 'mp4' || settings.format === 'webm'
+    || settings.format === 'webm-vp9' || settings.format === 'mp4-av1';
+  let useWebCodecs = false;
+  if (isVideoContainer) {
+    if (settings.engine === 'webcodecs') useWebCodecs = true;
+    else if (settings.engine === 'auto') useWebCodecs = await webCodecsSupport(settings.format, width, height, bitrate, fps);
+    else if (settings.format === 'mp4-av1' || settings.format === 'webm-vp9') {
+      // These codecs only exist in WebCodecs for this build; say so instead of
+      // silently producing a different codec than the user picked.
+      onProgress('AV1/VP9 need WebCodecs; using FFmpeg fallback', 0.08);
+    }
+  }
+
+  if (useWebCodecs && isVideoContainer) {
     try {
       onProgress('Preparing frames', 0.02);
       const audio = hasAudioClips
         ? await renderTimelineAudio(project, assets, rangeStart, duration, (p) => onProgress('Rendering audio', 0.02 + p * 0.1))
         : null;
       const blob = await runWebCodecsExport(req, { width, height }, audio);
-      return { blob, filename: `${baseName}.${settings.format}`, engine: 'WebCodecs (GPU)' };
+      const container = webCodecsCodec(settings.format).container;
+      return { blob, filename: `${baseName}.${container}`, engine: `WebCodecs (GPU) · ${webCodecsCodec(settings.format).codec}` };
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw e;
       console.warn('WebCodecs export failed, falling back to FFmpeg:', e);
@@ -111,8 +165,12 @@ export async function exportProject(req: ExportRequest): Promise<ExportResult> {
     ? await renderTimelineAudio(project, assets, rangeStart, duration, (p) => onProgress('Rendering audio', 0.03 + p * 0.12))
     : null;
   const blob = await runFFmpegExport(req, { width, height }, audio, null);
-  const ext = settings.format === 'webm' ? 'webm' : settings.format === 'gif' ? 'gif' : 'mp4';
-  return { blob, filename: `${baseName}.${ext}`, engine: 'FFmpeg.wasm' };
+  const ext = exportFormat(fallbackFormat(settings.format))?.ext ?? 'mp4';
+  const fellBack = fallbackFormat(settings.format) !== settings.format;
+  return {
+    blob, filename: `${baseName}.${ext}`,
+    engine: fellBack ? `FFmpeg.wasm (fell back from ${settings.format})` : 'FFmpeg.wasm',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +181,8 @@ async function runWebCodecsExport(req: ExportRequest, dims: { width: number; hei
   const { width, height } = dims;
   const fps = settings.fps;
   const bitrate = Math.round(settings.bitrateMbps * 1_000_000);
-  const isMp4 = settings.format === 'mp4';
+  const { container, codec: videoCodec, muxer: muxerCodec } = webCodecsCodec(settings.format);
+  const isMp4 = container === 'mp4';
 
   const canvas = document.createElement('canvas');
   const renderer = new Renderer(canvas);
@@ -142,9 +201,7 @@ async function runWebCodecsExport(req: ExportRequest, dims: { width: number; hei
   const MuxerCtor = muxerMod.Muxer as unknown as new (o: Record<string, unknown>) => MuxerLike;
   const muxer: MuxerLike = new MuxerCtor({
     target,
-    video: isMp4
-      ? { codec: 'avc', width, height, frameRate: fps }
-      : { codec: 'V_VP8', width, height, frameRate: fps },
+    video: { codec: muxerCodec, width, height, frameRate: fps },
     audio: audio ? (isMp4 ? { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 } : { codec: 'A_OPUS', numberOfChannels: 2, sampleRate: 48000 }) : undefined,
     firstTimestampBehavior: 'offset',
     ...(isMp4 ? { fastStart: 'in-memory' } : {}),
@@ -156,10 +213,10 @@ async function runWebCodecsExport(req: ExportRequest, dims: { width: number; hei
     error: (e) => { encodeError = e; },
   });
   videoEncoder.configure({
-    codec: isMp4 ? 'avc1.42003e' : 'vp8',
+    codec: videoCodec,
     width, height, bitrate, framerate: fps,
     latencyMode: 'quality',
-    ...(isMp4 ? { avc: { format: 'avc' } } : {}),
+    ...(videoCodec.startsWith('avc1') ? { avc: { format: 'avc' } } : {}),
   } as VideoEncoderConfig);
 
   let audioEncoder: AudioEncoder | null = null;
@@ -272,19 +329,25 @@ async function runFFmpegExport(req: ExportRequest, dims: { width: number; height
       }
     }
 
-    // ---- render text PNGs ----
+    // ---- render text / drawing PNGs ----
     if (graph.textClips.length) {
-      onProgress('Rendering text', 0.2);
+      onProgress('Rendering overlays', 0.2);
       const tr = new TextRenderer();
+      const dr = new DrawRenderer();
       for (const { clip } of graph.textClips) {
         checkAbort(signal);
-        const result = tr.render(clip, width, height, clip.duration / 2);
+        // A static drawing is one still; an animated one is baked as a sequence
+        // instead, so sampling the midpoint here is only for the static case.
+        const result = clip.draw
+          ? dr.render(clip, width, height, clip.draw.reveal > 0 ? clip.draw.reveal : clip.duration / 2)
+          : tr.render(clip, width, height, clip.duration / 2);
         const blob = await new Promise<Blob>((r) => result.canvas.toBlob((b) => r(b!), 'image/png'));
         const name = `text_${clip.id}.png`;
         await ffWrite(ff, name, blob);
         written.push(name);
       }
       tr.invalidate();
+      dr.invalidate();
     }
 
     // ---- bake complex clips to PNG sequences ----

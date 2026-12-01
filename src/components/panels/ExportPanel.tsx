@@ -5,9 +5,15 @@ import { useStore } from '../../state/store';
 import { exportProject, computeExportDims, webCodecsSupport } from '../../engine/exporter';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../../lib/defaults';
 import { downloadBlob, projectDuration, formatBytes, errorMessage } from '../../lib/utils';
+import { EXPORT_FORMATS, exportFormat, exportKind, FFMPEG_BUILD } from '../../lib/formats';
+import { buildProvenance } from '../../lib/aiLabel';
+import { exportInterchange, INTERCHANGE_EXPORTS } from '../../lib/interchangeActions';
+import { exportSubtitleFile } from '../../lib/subtitleActions';
 import type { ExportSettings } from '../../types';
 import { IconExport, IconDownload, IconChip } from '../Icons';
 import { Field, Segmented, Slider } from '../ui';
+import { renderQueue } from '../../lib/renderQueue';
+import { RenderQueuePanel } from '../RenderQueuePanel';
 
 export function ExportPanel() {
   const project = useStore((s) => s.project);
@@ -26,7 +32,7 @@ export function ExportPanel() {
   const duration = projectDuration(project.tracks);
 
   useEffect(() => {
-    if (settings.format === 'mp4' || settings.format === 'webm') {
+    if (['mp4', 'webm', 'webm-vp9', 'mp4-av1'].includes(settings.format)) {
       void webCodecsSupport(settings.format, dims.width, dims.height, settings.bitrateMbps * 1e6, settings.fps).then(setWcSupport);
     } else setWcSupport(null);
   }, [settings.format, settings.fps, settings.bitrateMbps, dims.width, dims.height]);
@@ -73,22 +79,51 @@ export function ExportPanel() {
     }
   };
 
-  const estBytes = settings.format === 'mp3'
-    ? (settings.quality === 'high' ? 320 : settings.quality === 'medium' ? 192 : 128) * 1000 / 8 * range.duration
-    : settings.bitrateMbps * 1e6 / 8 * range.duration;
+  const kind = exportKind(settings.format);
+  const spec = exportFormat(settings.format);
+  const isVideo = kind === 'video';
+  const isAudio = kind === 'audio';
+  const frames = Math.max(1, Math.round(range.duration * (settings.format === 'pdf' ? Math.min(2, settings.fps) : settings.fps)));
+  const estBytes = isAudio
+    ? (settings.format === 'wav' ? 48000 * 4 : (settings.quality === 'high' ? 320 : settings.quality === 'medium' ? 192 : 128) * 1000 / 8) * range.duration
+    : kind === 'image' || kind === 'document'
+      ? frames * (settings.format === 'png-sequence' ? dims.width * dims.height * 0.9 : dims.width * dims.height * 0.12)
+      : settings.bitrateMbps * 1e6 / 8 * range.duration;
+  const provenance = buildProvenance(project, assets, '1.3.0');
 
   return (
     <div>
       <div className="panel-section">
         <div className="panel-label">Format</div>
-        <Segmented<ExportSettings['format']>
-          value={settings.format}
-          onChange={(v) => setSettings({ format: v })}
-          options={[{ value: 'mp4', label: 'MP4' }, { value: 'webm', label: 'WebM' }, { value: 'gif', label: 'GIF' }, { value: 'mp3', label: 'MP3' }]}
-        />
+        <label className="field">
+          <span className="small">Container / target</span>
+          <select className="input" value={settings.format} aria-label="Export format"
+            onChange={(e) => setSettings({ format: e.target.value as ExportSettings['format'] })}>
+            <optgroup label="Video">
+              {EXPORT_FORMATS.filter((f) => f.kind === 'video').map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </optgroup>
+            <optgroup label="Audio only">
+              {EXPORT_FORMATS.filter((f) => f.kind === 'audio').map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </optgroup>
+            <optgroup label="Images & documents">
+              {EXPORT_FORMATS.filter((f) => f.kind === 'image' || f.kind === 'document').map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </optgroup>
+          </select>
+        </label>
+        {spec && (
+          <p className="small faint" style={{ marginTop: 6 }}>
+            <b>{spec.codec}</b>{spec.lossless ? ' · lossless' : ''} · {spec.engines.join(' / ')}
+            <br />{spec.patent}
+          </p>
+        )}
+        {(settings.format === 'png-sequence' || settings.format === 'jpeg-sequence' || settings.format === 'pdf') && (
+          <p className="small faint" style={{ marginTop: 4 }}>
+            {frames} frame{frames === 1 ? '' : 's'} will be written{settings.format === 'pdf' ? ' (max 60 pages, 2 per second)' : ' (max 1800 frames)'}.
+          </p>
+        )}
       </div>
 
-      {settings.format !== 'mp3' && (
+      {!isAudio && (
         <>
           <div className="panel-section">
             <div className="panel-label">Aspect preset</div>
@@ -114,7 +149,7 @@ export function ExportPanel() {
         </>
       )}
 
-      {settings.format !== 'gif' && settings.format !== 'mp3' && (
+      {isVideo && settings.format !== 'gif' && (
         <div className="panel-section">
           <Field label={`Bitrate — ${settings.bitrateMbps.toFixed(1)} Mbps`}>
             <Slider value={settings.bitrateMbps} min={1} max={40} step={0.5} onChange={(v) => setSettings({ bitrateMbps: v })} history={false} format={(v) => `${v.toFixed(1)}`} />
@@ -141,7 +176,7 @@ export function ExportPanel() {
         <div className="small faint" style={{ marginTop: 4 }}>{range.duration.toFixed(1)}s · est. {formatBytes(estBytes)}</div>
       </div>
 
-      {(settings.format === 'mp4' || settings.format === 'webm') && (
+      {isVideo && settings.format !== 'gif' && (
         <div className="panel-section">
           <div className="panel-label">Engine</div>
           <Segmented<ExportSettings['engine']>
@@ -158,7 +193,7 @@ export function ExportPanel() {
 
       {/* Pre-flight notes: black gaps and an audio tail are legitimate edits,
           but you want to know before a two-minute encode, not after. */}
-      {!exporting && advisories.length > 0 && settings.format !== 'mp3' && (
+      {!exporting && advisories.length > 0 && isVideo && (
         <div className="panel-section export-notes" role="status">
           <div className="panel-label">Before you export</div>
           {advisories.map((a, i) => (
@@ -178,7 +213,19 @@ export function ExportPanel() {
         </div>
       ) : (
         <button className="btn primary block" onClick={doExport} disabled={duration <= 0}>
-          <IconExport style={{ width: 16, height: 16 }} /> Export {settings.format.toUpperCase()}
+          <IconExport style={{ width: 16, height: 16 }} /> Export {spec?.label ?? settings.format.toUpperCase()}
+        </button>
+      )}
+
+      {!exporting && duration > 0 && (
+        <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => {
+          renderQueue.enqueue({
+            name: `${project.name} · ${settings.format.toUpperCase()}`,
+            project, assets, settings, rangeStart: range.start, duration: range.duration,
+          });
+          useStore.getState().toast('Added to the render queue', 'success');
+        }}>
+          Add to render queue
         </button>
       )}
 
@@ -187,7 +234,57 @@ export function ExportPanel() {
           <IconDownload style={{ width: 15, height: 15 }} /> Download again · {formatBytes(lastResult.blob.size)}
         </button>
       )}
+      <details className="panel-section">
+        <summary className="panel-label">Hand off to another editor</summary>
+        <p className="small faint">Cuts, timing, speed and audio levels travel; effects and grades do not.</p>
+        {INTERCHANGE_EXPORTS.map((x) => (
+          <button key={x.id} className="btn sm block ghost" style={{ marginTop: 6 }} title={x.note}
+            onClick={() => { try { exportInterchange(x.id); } catch (e) { useStore.getState().toast(errorMessage(e), 'error'); } }}>
+            {x.label}
+          </button>
+        ))}
+      </details>
+
+      <details className="panel-section">
+        <summary className="panel-label">Subtitles</summary>
+        <p className="small faint">Exports every text clip as timed cues.</p>
+        <div className="seg" style={{ marginTop: 6 }}>
+          {(['srt', 'vtt', 'ass'] as const).map((f) => (
+            <button key={f} onClick={() => {
+              try {
+                const n = exportSubtitleFile(f);
+                useStore.getState().toast(`Exported ${n} cue${n === 1 ? '' : 's'} as ${f.toUpperCase()}`, 'success');
+              } catch (e) { useStore.getState().toast(errorMessage(e), 'error'); }
+            }}>{f.toUpperCase()}</button>
+          ))}
+        </div>
+      </details>
+
+      <details className="panel-section">
+        <summary className="panel-label">AI disclosure & codecs</summary>
+        <p className="small">
+          {provenance.aiGenerated
+            ? `This export contains AI-assisted material: ${provenance.features.map((f) => `${f.label} (${f.count})`).join(', ')}.`
+            : 'No AI features were used on this timeline.'}
+        </p>
+        <p className="small faint">
+          {provenance.aiGenerated
+            ? 'The disclosure is written into PNG/JPEG metadata and into a provenance.json inside image-sequence archives. Video containers get a separate .provenance.json download below, because rewriting MP4 boxes risks an unplayable file.'
+            : 'If you use AI captions, background removal, upscaling or TTS, the export is labelled automatically.'}
+        </p>
+        {provenance.aiGenerated && (
+          <button className="btn sm block ghost" onClick={() => {
+            downloadBlob(new Blob([JSON.stringify(provenance, null, 2)], { type: 'application/json' }), `${project.name.replace(/[^\w\- ]+/g, '') || 'lemonit'}.provenance.json`);
+          }}>Download AI provenance manifest</button>
+        )}
+        <p className="small faint" style={{ marginTop: 8 }}>
+          Encoder: {FFMPEG_BUILD.package} {FFMPEG_BUILD.version} (FFmpeg {FFMPEG_BUILD.ffmpegVersion}, {FFMPEG_BUILD.threads}).
+          {' '}{FFMPEG_BUILD.license}. Not in this build: {FFMPEG_BUILD.absent.join(', ')}.
+        </p>
+      </details>
+
       <p className="small faint" style={{ marginTop: 10 }}>No watermark. No upload. Everything is rendered on this device.</p>
+      <RenderQueuePanel />
     </div>
   );
 }

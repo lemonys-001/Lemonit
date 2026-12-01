@@ -19,11 +19,13 @@ const PAGES = [
   { file: 'photo', title: 'Photo editor' },
   { file: 'ai', title: 'AI features' },
   { file: 'export', title: 'Exporting' },
+  { file: 'codecs', title: 'Codecs & patents' },
   { file: 'shortcuts', title: 'Shortcuts' },
   { file: 'mobile', title: 'Mobile & touch' },
   { file: 'android', title: 'Android app' },
   { file: 'architecture', title: 'Architecture' },
   { file: 'desktop', title: 'Desktop apps' },
+  { file: 'licensing', title: 'Licensing' },
   { file: 'faq', title: 'FAQ & troubleshooting' },
 ];
 

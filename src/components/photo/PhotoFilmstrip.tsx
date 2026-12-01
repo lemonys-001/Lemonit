@@ -2,6 +2,7 @@
 import { useRef } from 'react';
 import { usePhotoStore } from '../../state/photoStore';
 import { IconPlus, IconClose } from '../Icons';
+import { IMAGE_ACCEPT } from '../../lib/formats';
 
 export function PhotoFilmstrip() {
   const photos = usePhotoStore((s) => s.photos);
@@ -17,7 +18,7 @@ export function PhotoFilmstrip() {
         <IconPlus style={{ width: 20, height: 20 }} />
         <span>Import</span>
       </button>
-      <input ref={fileRef} type="file" accept="image/*" multiple hidden
+      <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} multiple hidden
         onChange={async (e) => { if (e.target.files) await addPhotos(e.target.files); e.target.value = ''; }} />
       {photos.map((p) => (
         <div key={p.id} className={`photo-thumb ${p.id === activeId ? 'active' : ''}`} onClick={() => setActive(p.id)} title={p.name}>

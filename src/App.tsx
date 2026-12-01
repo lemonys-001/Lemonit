@@ -15,13 +15,23 @@ import { Shortcuts } from './components/Shortcuts';
 import { Projects } from './components/Projects';
 import { MoreMenu } from './components/MoreMenu';
 import { GotoDialog } from './components/GotoDialog';
+import { CommandPalette } from './components/CommandPalette';
+import { SettingsPanel } from './components/SettingsPanel';
+import { RecoveryPrompt } from './components/RecoveryPrompt';
+import { installCommands } from './lib/commandDefs';
+import { loadSavedFonts } from './lib/fonts';
+import { installScriptingApi } from './lib/scripting';
 import { isNativeApp } from './lib/appUpdate';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
+import { Home } from './components/Home';
 import { UpdateBanner } from './components/UpdateBanner';
 import { Sheet } from './components/ui';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useAutosave } from './hooks/useAutosave';
+import { useDataSafety } from './hooks/useDataSafety';
+import { applyPrefs } from './lib/prefs';
+import { initLocale } from './lib/i18n';
 import { loadLastProject, requestPersistence } from './db';
 import { importFiles } from './engine/media';
 import { addAssetToTimeline } from './lib/actions';
@@ -29,7 +39,7 @@ import { clamp } from './lib/utils';
 import { IconSliders } from './components/Icons';
 
 const TAB_TITLES: Record<string, string> = {
-  edit: 'Edit', audio: 'Audio', text: 'Text', effects: 'Effects', ai: 'AI Tools', export: 'Export',
+  edit: 'Edit', layers: 'Layers', audio: 'Audio', text: 'Text', draw: 'Draw', effects: 'Effects', ai: 'AI Tools', export: 'Export',
 };
 
 export default function App() {
@@ -42,7 +52,18 @@ export default function App() {
   const loadedRef = useRef(false);
 
   useKeyboard();
+
+  // One registry for the palette, the keyboard help and the scripting API.
+  useEffect(() => {
+    installCommands();
+    installScriptingApi();
+    // Imported fonts must be registered before any text is rasterised.
+    void loadSavedFonts();
+    applyPrefs();
+    void initLocale();
+  }, []);
   useAutosave();
+  useDataSafety();
 
   // theme
   useEffect(() => {
@@ -168,9 +189,17 @@ export default function App() {
       )}
       </>)}
 
+      {/* Home sits above the editor rather than replacing it, so the preview
+          canvas and its GPU context survive the round trip. z-index stays below
+          the dialogs (100) so deleting a project can still ask for confirmation. */}
+      {ui.screen === 'home' && <Home />}
+
       <ContextMenu />
       <ConfirmDialog />
       <GotoDialog />
+      <CommandPalette />
+      <SettingsPanel />
+      <RecoveryPrompt />
       <UpdateBanner />
       <Toasts />
       {ui.showModelManager && <ModelManager />}

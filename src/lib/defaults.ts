@@ -58,6 +58,10 @@ export function normalizeClip(clip: Clip): Clip {
           },
         }
       : d,
+    // Older projects predate mask rotation and freehand drawing.
+    mask: clip.mask ? { ...clip.mask, rotation: clip.mask.rotation ?? 0 } : makeClip('').mask,
+    draw: (clip as Partial<Clip>).draw ?? null,
+    enhance: (clip as Partial<Clip>).enhance ?? { denoise: 0, voice: false },
   };
 }
 
@@ -82,13 +86,15 @@ export function makeClip(trackId: string, partial?: Partial<Clip>): Clip {
     perspective: defaultPerspective(),
     color: defaultColor(),
     chroma: { enabled: false, color: '#00ff00', similarity: 0.32, smooth: 0.1 },
-    mask: { enabled: false, shape: 'rect', x: 0.1, y: 0.1, w: 0.8, h: 0.8, feather: 0.05, invert: false },
+    mask: { enabled: false, shape: 'rect', x: 0.1, y: 0.1, w: 0.8, h: 0.8, feather: 0.05, invert: false, rotation: 0 },
     keyframes: {},
     volume: 1,
     fadeIn: 0,
     fadeOut: 0,
     eq: { low: 0, mid: 0, high: 0 },
+    enhance: { denoise: 0, voice: false },
     text: null,
+    draw: null,
     transitionOut: null,
     colorTag: CLIP_COLORS[Math.floor(Math.random() * CLIP_COLORS.length)],
     ...partial,

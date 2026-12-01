@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://lemonys-001.github.io/Lemonit/docs/
+    about: Guides for editing, export, codecs, AI, mobile, desktop and licensing.
+  - name: Question / discussion
+    url: https://github.com/lemonys-001/Lemonit/discussions
+    about: Ask questions and share ideas with the community.
+  - name: Security report
+    url: https://github.com/lemonys-001/Lemonit/security/advisories/new
+    about: Report a vulnerability privately (do not open a public issue).

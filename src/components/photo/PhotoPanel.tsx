@@ -1,4 +1,4 @@
-/** Photo tools: Adjust, Crop, Looks, AI and Export. */
+/** Photo tools: Adjust, Local, Crop, Looks, AI and Export. */
 import { useRef, useState } from 'react';
 import type { ColorSettings } from '../../types';
 import { usePhotoStore, useActiveEdit, useActivePhoto, type PhotoTool } from '../../state/photoStore';
@@ -12,13 +12,15 @@ import { getMediaURL } from '../../engine/media';
 import { downloadBlob, errorMessage } from '../../lib/utils';
 import { Slider, InspRow, Segmented, ColorField, EmptyHint } from '../ui';
 import { PhotoCurves } from './PhotoCurves';
+import { PhotoLocal } from './PhotoLocal';
 import {
   IconSliders, IconCrop, IconPalette, IconWand, IconExport, IconRotate, IconRotateLeft,
-  IconFlipH, IconFlipV, IconAutoFix, IconEraser, IconPhoto, IconChip, IconDownload,
+  IconFlipH, IconFlipV, IconAutoFix, IconEraser, IconPhoto, IconChip, IconDownload, IconTarget,
 } from '../Icons';
 
 const TOOLS: { id: PhotoTool; label: string; icon: React.ReactNode }[] = [
   { id: 'adjust', label: 'Adjust', icon: <IconSliders /> },
+  { id: 'local', label: 'Local', icon: <IconTarget /> },
   { id: 'crop', label: 'Crop', icon: <IconCrop /> },
   { id: 'looks', label: 'Looks', icon: <IconPalette /> },
   { id: 'ai', label: 'AI', icon: <IconChip /> },
@@ -63,6 +65,7 @@ export function PhotoPanel({ showTabs = true }: { showTabs?: boolean }) {
       <div className="photo-tool-body">
         {!meta && tool !== 'export' && <EmptyHint icon={<IconPhoto />}>Import a photo from the Library to begin.</EmptyHint>}
         {meta && tool === 'adjust' && <AdjustTool />}
+        {meta && tool === 'local' && <PhotoLocal />}
         {meta && tool === 'crop' && <CropTool />}
         {meta && tool === 'looks' && <LooksTool />}
         {meta && tool === 'ai' && <AITool />}

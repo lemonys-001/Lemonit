@@ -8,6 +8,14 @@ import { ASPECT_PRESETS } from '../../lib/defaults';
 import { formatBytes, formatDuration } from '../../lib/utils';
 import { IconUpload, IconFilm, IconMusic, IconPlus, IconTrash, IconGrid, IconFolder } from '../Icons';
 import { EmptyHint } from '../ui';
+import { IMPORT_ACCEPT, PROJECT_ACCEPT, SUBTITLE_ACCEPT, FONT_ACCEPT, classifyFile } from '../../lib/formats';
+import { importTimelineFile } from '../../lib/interchangeActions';
+import { importSubtitleFile } from '../../lib/subtitleActions';
+import { importFont } from '../../lib/fonts';
+import { checkAsset, fixAsset } from '../../lib/mediaFix';
+import { DEFAULT_NORMALIZE } from '../../lib/normalize';
+import { LOG_FLAVOURS, type LogFlavour } from '../../lib/mediaInfo';
+import { errorMessage } from '../../lib/utils';
 
 export function MediaPanel() {
   const assets = useStore((s) => s.assets);
@@ -21,9 +29,66 @@ export function MediaPanel() {
 
   const list = Object.values(assets).filter((a) => !a.proxyOf).sort((a, b) => b.createdAt - a.createdAt);
 
+  const [fixFor, setFixFor] = useState<string | null>(null);
+  const [fixLog, setFixLog] = useState<LogFlavour>('none');
+  const [checking, setChecking] = useState<string | null>(null);
+
+  /**
+   * One picker for everything: media, subtitles, fonts and other editors'
+   * timelines are routed by the shared format registry, so a .srt dropped here
+   * becomes captions instead of an "unsupported file" error.
+   */
   const onFiles = async (files: FileList | File[]) => {
-    const { added } = await importFiles(files);
-    if (added.length) useStore.getState().toast(`Imported ${added.length} file${added.length > 1 ? 's' : ''}`, 'success');
+    const media: File[] = [];
+    const others: File[] = [];
+    for (const f of Array.from(files)) {
+      const spec = classifyFile(f.name, f.type);
+      if (spec && ['subtitle', 'font', 'project'].includes(spec.group)) others.push(f);
+      else media.push(f);
+    }
+    if (media.length) {
+      const { added } = await importFiles(media);
+      if (added.length) useStore.getState().toast(`Imported ${added.length} file${added.length > 1 ? 's' : ''}`, 'success');
+    }
+    for (const f of others) {
+      const spec = classifyFile(f.name, f.type)!;
+      try {
+        if (spec.group === 'subtitle') await importSubtitleFile(f);
+        else if (spec.group === 'font') {
+          const entry = await importFont(f);
+          useStore.getState().toast(`Font "${entry.family}" is ready in the Text tab`, 'success');
+        } else await importTimelineFile(f);
+      } catch (e) {
+        useStore.getState().toast(`${f.name}: ${errorMessage(e)}`, 'error', 9000);
+      }
+    }
+  };
+
+  const runCheck = async (a: (typeof list)[number]) => {
+    setChecking(a.id);
+    try {
+      const result = await checkAsset(a);
+      useStore.getState().updateAsset(a.id, {
+        probe: {
+          vfr: result.info.video ? result.issues.some((i) => /Variable/.test(i)) : false,
+          rotation: result.info.rotation,
+          color: result.info.video?.colorTransfer ?? 'bt709',
+          bitDepth: result.info.video?.bitDepth ?? 8,
+          container: result.info.container,
+          videoCodec: result.info.video?.codec ?? '',
+          audioCodec: result.info.audio?.codec ?? '',
+        },
+      });
+      useStore.getState().toast(
+        result.issues.length ? `${a.name}: ${result.issues.join(' · ')}` : `${a.name} looks clean — no correction needed`,
+        result.issues.length ? 'info' : 'success', 10000,
+      );
+      if (result.issues.length) setFixFor(a.id);
+    } catch (e) {
+      useStore.getState().toast(`Could not analyse ${a.name}: ${errorMessage(e)}`, 'error', 9000);
+    } finally {
+      setChecking(null);
+    }
   };
 
   /**
@@ -73,8 +138,8 @@ export function MediaPanel() {
       >
         <IconUpload />
         <div><b>Import media</b></div>
-        <div className="small faint">Video · Audio · Images · .cube LUTs</div>
-        <input ref={fileRef} type="file" multiple hidden accept="video/*,audio/*,image/*,.cube" onChange={(e) => { if (e.target.files) void onFiles(e.target.files); e.target.value = ''; }} />
+        <div className="small faint">MP4 · MOV · MKV · AVI · WebM · HEVC · ProRes · MP3 · WAV · FLAC · JPG · PNG · WebP · HEIC · RAW · PSD · SVG · GIF · Lottie · LUTs · SRT · fonts · XML/EDL</div>
+        <input ref={fileRef} type="file" multiple hidden accept={`${IMPORT_ACCEPT},${SUBTITLE_ACCEPT},${FONT_ACCEPT},${PROJECT_ACCEPT}`} onChange={(e) => { if (e.target.files) void onFiles(e.target.files); e.target.value = ''; }} />
       </div>
 
       <div className="panel-section">
@@ -131,6 +196,15 @@ export function MediaPanel() {
                     {a.kind === 'video' && a.size > 80 * 1024 * 1024 && (
                       <button className="ctx-item" role="menuitem" onClick={() => { void createProxy(a); setMenuFor(null); }}><IconFilm /> Create proxy</button>
                     )}
+                    {a.kind === 'video' && (
+                      <button className="ctx-item" role="menuitem" disabled={checking === a.id}
+                        onClick={() => { setMenuFor(null); void runCheck(a); }}>
+                        <IconFilm /> {checking === a.id ? 'Checking…' : 'Check & fix footage'}
+                      </button>
+                    )}
+                    {a.origin?.note && (
+                      <div className="ctx-item faint small" style={{ cursor: 'default', whiteSpace: 'normal' }}>{a.origin.note}</div>
+                    )}
                     <div className="ctx-sep" />
                     <div className="ctx-item faint small" style={{ cursor: 'default' }}>{formatBytes(a.size)} · {a.width}×{a.height}</div>
                     <button className="ctx-item danger" role="menuitem" onClick={() => askRemove(a)}><IconTrash /> Remove</button>
@@ -142,6 +216,31 @@ export function MediaPanel() {
           </div>
         )}
       </div>
+
+      {fixFor && assets[fixFor] && (
+        <div className="panel-section fix-box" role="group" aria-label="Auto-fix options">
+          <div className="panel-label">Auto-fix {assets[fixFor].name}</div>
+          <p className="small faint">
+            A corrected copy is created and your clips are repointed at it. The original file is kept.
+          </p>
+          <label className="field">
+            <span className="small">Camera log curve (only if the footage is log)</span>
+            <select className="input" value={fixLog} onChange={(e) => setFixLog(e.target.value as LogFlavour)}>
+              {LOG_FLAVOURS.map((f) => (
+                <option key={f.id} value={f.id}>{f.label}{f.camera ? ` · ${f.camera}` : ''}</option>
+              ))}
+            </select>
+          </label>
+          <div className="row gap">
+            <button className="btn primary" onClick={() => {
+              const a = assets[fixFor];
+              setFixFor(null);
+              void fixAsset(a, { ...DEFAULT_NORMALIZE, log: fixLog }).catch(() => undefined);
+            }}>Fix it</button>
+            <button className="btn ghost" onClick={() => setFixFor(null)}>Not now</button>
+          </div>
+        </div>
+      )}
 
       <button className="btn block ghost" onClick={() => setUI({ showProjects: true })}><IconFolder style={{ width: 15, height: 15 }} /> Open / manage projects</button>
     </div>

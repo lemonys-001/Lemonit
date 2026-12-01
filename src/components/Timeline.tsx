@@ -668,7 +668,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
       )}
       {wave && <Waveform peaks={wave} width={width} />}
       <div className="clip-body">
-        <span className="clip-name">{clip.text ? clip.text.content.slice(0, 30) : clip.name}</span>
+        <span className="clip-name">{clip.text ? clip.text.content.slice(0, 30) : clip.draw ? `${clip.name} (${clip.draw.strokes.length})` : clip.name}</span>
         <span className="clip-meta">
           {clip.speed !== 1 && `${clip.speed}× `}{clip.reversed && '↩ '}
           {formatTime(clip.duration)}
@@ -718,6 +718,8 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
 
 function compatible(targetKind: string, sourceKind: string, clip: Clip): boolean {
   if (clip.text) return targetKind === 'text';
+  // Drawings are raster overlays; they belong on an overlay lane, not a text lane.
+  if (clip.draw) return targetKind === 'overlay';
   if (targetKind === 'audio') return sourceKind === 'audio' || sourceKind === 'video';
   if (targetKind === 'text') return false;
   return targetKind === 'video' || targetKind === 'overlay';

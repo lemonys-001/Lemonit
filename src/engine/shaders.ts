@@ -50,10 +50,11 @@ uniform vec3 uKeyColor;
 uniform float uChromaSim;
 uniform float uChromaSmooth;
 uniform int uMaskOn;
-uniform int uMaskShape;       // 0 rect 1 ellipse
+uniform int uMaskShape;       // 0 rect 1 ellipse 2 linear 3 mirror
 uniform int uMaskInvert;
 uniform vec4 uMaskRect;       // x,y,w,h in uv
 uniform float uMaskFeather;
+uniform float uMaskRot;       // radians, about the mask centre
 
 vec3 rgb2ycc(vec3 c) {
   return vec3(
@@ -151,19 +152,31 @@ void main() {
 
   // mask
   if (uMaskOn == 1) {
+    vec2 center = uMaskRect.xy + uMaskRect.zw * 0.5;
     vec2 p = vUV;
+    // Rotate the sample into the mask's own frame, so one SDF per shape serves
+    // every angle instead of needing a rotated variant of each.
+    if (uMaskRot != 0.0) {
+      float cs = cos(uMaskRot), sn = sin(uMaskRot);
+      vec2 r = p - center;
+      p = center + vec2(r.x * cs + r.y * sn, -r.x * sn + r.y * cs);
+    }
     float d;
     if (uMaskShape == 0) {
       // NB: "half" is a reserved word in GLSL ES 3.00 - strict mobile GPU
       // compilers reject it, so this must stay named halfSize.
       vec2 halfSize = uMaskRect.zw * 0.5;
-      vec2 center = uMaskRect.xy + halfSize;
       vec2 q = abs(p - center) - halfSize;
       d = max(q.x, q.y); // negative inside
-    } else {
-      vec2 center = uMaskRect.xy + uMaskRect.zw * 0.5;
+    } else if (uMaskShape == 1) {
       vec2 q = (p - center) / (uMaskRect.zw * 0.5 + 1e-5);
       d = (length(q) - 1.0) * min(uMaskRect.z, uMaskRect.w) * 0.5;
+    } else if (uMaskShape == 2) {
+      // linear: a soft half-plane split across the centre line
+      d = p.y - center.y;
+    } else {
+      // mirror: a symmetric band about the centre line
+      d = abs(p.y - center.y) - uMaskRect.w * 0.5;
     }
     float feather = max(uMaskFeather, 0.002);
     float a = 1.0 - smoothstep(-feather, feather, d);
