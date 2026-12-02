@@ -12,7 +12,7 @@ export interface SampleMeta { id: string; name: string; description: string; sha
 export const SAMPLES: SampleMeta[] = [
   { id: 'title-lowerthird', name: 'Title & lower third', description: 'A title card, a name lower third and an outro — text styling and fades.', shape: '16:9', seconds: 12 },
   { id: 'social-reel', name: 'Social reel (9:16)', description: 'A vertical three-slide reel with animated captions.', shape: '9:16', seconds: 9 },
-  { id: 'countdown', name: 'Countdown intro', description: 'A 5‑4‑3‑2‑1 countdown into a title.', shape: '16:9', seconds: 7 },
+  { id: 'countdown', name: 'Countdown intro', description: 'A 5-4-3-2-1 countdown into a title.', shape: '16:9', seconds: 7 },
 ];
 
 const kf = (v: number, t = 0): Keyframe => ({ t, v, ease: 'linear' });
@@ -33,8 +33,10 @@ function textClip(trackId: string, content: string, start: number, duration: num
     }),
     keyframes: {
       ...fade(duration),
-      x: [kf(opts.x ?? 0.5)],
-      y: [kf(opts.y ?? 0.5)],
+      // clip.x/y are offsets from centre (0 = centred), matching the inspector
+      // sliders and the renderer's `cx = x*2` clip-space mapping.
+      x: [kf(opts.x ?? 0)],
+      y: [kf(opts.y ?? 0)],
     },
     colorTag: '#ffb84d',
   });
@@ -47,8 +49,8 @@ export function buildSample(id: string): { project: Project; assets: Asset[] } |
     const text = p.tracks.find((t) => t.kind === 'text')!;
     text.clips.push(
       textClip(text.id, 'My Video Title', 0, 4, { size: 0.12, color: '#ffe23d', weight: 800 }),
-      textClip(text.id, 'A short subtitle goes here', 4, 3, { size: 0.05, color: '#cfd8dc', y: 0.62 }),
-      textClip(text.id, 'Your Name', 7, 4, { size: 0.05, align: 'left', x: 0.06, y: 0.84, bg: '#000000' }),
+      textClip(text.id, 'A short subtitle goes here', 4, 3, { size: 0.05, color: '#cfd8dc', y: 0.12 }),
+      textClip(text.id, 'Your Name', 7, 4, { size: 0.05, align: 'left', x: -0.32, y: 0.34, bg: '#000000' }),
       textClip(text.id, 'Thanks for watching!', 11, 1.5, { size: 0.08, color: '#ffe23d' }),
     );
     return { project: p, assets: [] };
@@ -58,10 +60,10 @@ export function buildSample(id: string): { project: Project; assets: Asset[] } |
     p.settings.width = 1080; p.settings.height = 1920; p.settings.background = '#1a1030';
     const text = p.tracks.find((t) => t.kind === 'text')!;
     text.clips.push(
-      textClip(text.id, '3 tips for better videos', 0, 3, { size: 0.07, color: '#ffffff', weight: 800, y: 0.4 }),
-      textClip(text.id, '1. Good light', 3, 3, { size: 0.06, color: '#ffe23d', y: 0.45 }),
-      textClip(text.id, '2. Clear audio', 6, 3, { size: 0.06, color: '#7ce0c3', y: 0.45 }),
-      textClip(text.id, 'Follow for more', 6.5, 2.5, { size: 0.04, color: '#cfd8dc', y: 0.8 }),
+      textClip(text.id, '3 tips for better videos', 0, 3, { size: 0.07, color: '#ffffff', weight: 800, y: -0.12 }),
+      textClip(text.id, '1. Good light', 3, 3, { size: 0.06, color: '#ffe23d', y: -0.05 }),
+      textClip(text.id, '2. Clear audio', 6, 3, { size: 0.06, color: '#7ce0c3', y: -0.05 }),
+      textClip(text.id, 'Follow for more', 6.5, 2.5, { size: 0.04, color: '#cfd8dc', y: 0.3 }),
     );
     return { project: p, assets: [] };
   }

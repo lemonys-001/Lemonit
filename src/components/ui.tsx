@@ -26,10 +26,12 @@ export function Slider(props: {
     }
     onChange(v);
   };
+  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <div className="control" style={{ width: '100%' }}>
       <input
         className="slider" type="range" min={min} max={max} step={step} value={value}
+        style={{ ['--fill' as string]: `${Math.max(0, Math.min(100, fill))}%` }}
         onChange={(e) => handleChange(parseFloat(e.target.value))}
         onPointerDown={arm}
         onKeyDown={(e) => { if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') arm(); }}

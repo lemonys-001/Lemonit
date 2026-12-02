@@ -28,6 +28,8 @@ export function defaultText(partial?: Partial<TextStyle>): TextStyle {
     letterSpacing: 0,
     animation: 'fade',
     animDur: 0.5,
+    gradient: null,
+    rtl: false,
     ...partial,
   };
 }
@@ -62,6 +64,8 @@ export function normalizeClip(clip: Clip): Clip {
     mask: clip.mask ? { ...clip.mask, rotation: clip.mask.rotation ?? 0 } : makeClip('').mask,
     draw: (clip as Partial<Clip>).draw ?? null,
     enhance: (clip as Partial<Clip>).enhance ?? { denoise: 0, voice: false },
+    // Older text clips predate gradient fill and the RTL hint.
+    text: clip.text ? { ...defaultText(), ...clip.text } : clip.text,
   };
 }
 

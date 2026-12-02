@@ -111,6 +111,10 @@ export interface TextStyle {
   letterSpacing: number; // em fraction
   animation: TextAnimation;
   animDur: number;       // seconds
+  /** Optional two-colour gradient fill (CapCut/Resolve style). Null = solid `color`. */
+  gradient: { from: string; to: string; angle: number } | null;
+  /** Right-to-left shaping hint for Arabic/Hebrew text (uses canvas direction). */
+  rtl: boolean;
 }
 
 export interface EQSettings { low: number; mid: number; high: number } // dB, -12..12

@@ -20,6 +20,7 @@ const PERSPECTIVE_PRESETS: { label: string; patch: Partial<PerspectiveSettings> 
 import { clamp, formatTime } from '../lib/utils';
 import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field } from './ui';
 import { CROP_RATIOS, clampCrop } from '../lib/geometry';
+import { MOTION_PRESETS, motionKeyframes } from '../lib/motion';
 import { applyCropAspect } from './StageOverlay';
 import { IconCrop, IconMask } from './Icons';
 import { CurvesEditor } from './CurvesEditor';
@@ -33,6 +34,7 @@ export function Inspector() {
   const setUI = useStore((s) => s.setUI);
   const stageTool = useStore((s) => s.ui.stageTool);
   const cropAspect = useStore((s) => s.ui.cropAspect);
+  const pro = useStore((s) => s.ui.skillLevel) === 'pro';
   if (!clip) return null;
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const isMedia = !!asset && asset.kind !== 'image';
@@ -107,6 +109,16 @@ export function Inspector() {
                 options={[{ value: '400', label: 'Regular' }, { value: '700', label: 'Bold' }, { value: '800', label: 'Heavy' }]} />
             </InspRow>
             <InspRow label="Color"><ColorField value={clip.text.color} onChange={(v) => update({ text: { ...clip.text!, color: v } })} /><Toggle on={clip.text.italic} onChange={(v) => update({ text: { ...clip.text!, italic: v } })} label="Italic" /></InspRow>
+            <InspRow label="Gradient">
+              <Toggle on={!!clip.text.gradient} onChange={(v) => update({ text: { ...clip.text!, gradient: v ? { from: clip.text!.color, to: '#f5d90a', angle: 90 } : null } })} />
+              {clip.text.gradient && <ColorField value={clip.text.gradient.from} onChange={(v) => update({ text: { ...clip.text!, gradient: { ...clip.text!.gradient!, from: v } } })} />}
+              {clip.text.gradient && <ColorField value={clip.text.gradient.to} onChange={(v) => update({ text: { ...clip.text!, gradient: { ...clip.text!.gradient!, to: v } } })} />}
+            </InspRow>
+            {clip.text.gradient && (
+              <InspRow label="Angle"><Slider value={clip.text.gradient.angle} min={0} max={360} step={1} onChange={(v) => update({ text: { ...clip.text!, gradient: { ...clip.text!.gradient!, angle: v } } }, false)} format={(v) => `${Math.round(v)}°`} /></InspRow>
+            )}
+            <InspRow label="Letter spacing"><Slider value={clip.text.letterSpacing} min={-0.1} max={0.5} onChange={(v) => update({ text: { ...clip.text!, letterSpacing: v } }, false)} format={(v) => v.toFixed(2)} /></InspRow>
+            <InspRow label="Right-to-left"><Toggle on={clip.text.rtl} onChange={(v) => update({ text: { ...clip.text!, rtl: v } })} label="RTL" /></InspRow>
             <InspRow label="Outline"><Toggle on={!!clip.text.stroke} onChange={(v) => update({ text: { ...clip.text!, stroke: v ? '#000000' : null } })} />{clip.text.stroke && <ColorField value={clip.text.stroke} onChange={(v) => update({ text: { ...clip.text!, stroke: v } })} />}</InspRow>
             <InspRow label="Background"><Toggle on={!!clip.text.bg} onChange={(v) => update({ text: { ...clip.text!, bg: v ? 'rgba(0,0,0,0.55)' : null } })} />{clip.text.bg && <ColorField value={clip.text.bg.startsWith('#') ? clip.text.bg : '#000000'} onChange={(v) => update({ text: { ...clip.text!, bg: v } })} />}</InspRow>
             <InspRow label="Align">
@@ -124,6 +136,13 @@ export function Inspector() {
 
         {/* transform */}
         <Section title="Transform" defaultOpen={!clip.text}>
+          <div className="panel-label" style={{ marginTop: 0 }}>Motion</div>
+          <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
+            {MOTION_PRESETS.map((m) => (
+              <button key={m.id} className="chip" title={m.hint}
+                onClick={() => update({ keyframes: motionKeyframes(clip, m.id) })}>{m.label}</button>
+            ))}
+          </div>
           <InspRow label="Position X"><Slider value={clip.x} min={-1} max={1} onChange={(v) => update({ x: v }, false)} /></InspRow>
           <InspRow label="Position Y"><Slider value={clip.y} min={-1} max={1} onChange={(v) => update({ y: v }, false)} /></InspRow>
           <InspRow label="Scale"><Slider value={clip.scale} min={0.1} max={4} onChange={(v) => update({ scale: v }, false)} format={(v) => `${Math.round(v * 100)}%`} /></InspRow>
@@ -162,7 +181,7 @@ export function Inspector() {
         </Section>
 
         {/* perspective / corner pin */}
-        {!clip.text && (
+        {pro && !clip.text && (
           <Section title="Perspective" defaultOpen={false}>
             <p className="small faint" style={{ margin: '4px 0 8px' }}>
               Tilt the clip in 3D, or pull its corners out of square. The
@@ -223,7 +242,7 @@ export function Inspector() {
         )}
 
         {/* chroma */}
-        {isVideo && (
+        {pro && isVideo && (
           <Section title="Green screen / chroma key" defaultOpen={false}>
             <InspRow label="Enable"><Toggle on={clip.chroma.enabled} onChange={(v) => update({ chroma: { ...clip.chroma, enabled: v } })} /></InspRow>
             <InspRow label="Key color"><ColorField value={clip.chroma.color} onChange={(v) => update({ chroma: { ...clip.chroma, color: v } })} /></InspRow>
@@ -233,7 +252,7 @@ export function Inspector() {
         )}
 
         {/* mask */}
-        {!clip.text && (
+        {pro && !clip.text && (
           <Section title="Mask" defaultOpen={false}>
             <InspRow label="Enable"><Toggle on={clip.mask.enabled} onChange={(v) => update({ mask: { ...clip.mask, enabled: v } })} /></InspRow>
             <button className={`btn block sm${stageTool === 'mask' ? ' active' : ''}`}
@@ -264,7 +283,12 @@ export function Inspector() {
         )}
 
         {/* keyframes */}
-        <KeyframeSection clip={clip} />
+        {pro && <KeyframeSection clip={clip} />}
+        {!pro && (
+          <p className="small faint" style={{ margin: 'var(--sp-3) 0' }}>
+            Switch to <b>Pro</b> in the top bar for perspective, masks, chroma key and keyframes.
+          </p>
+        )}
       </div>
     </aside>
   );

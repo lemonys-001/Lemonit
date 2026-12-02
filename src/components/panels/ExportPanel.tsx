@@ -2,7 +2,7 @@
 import { exportAdvisories } from '../../lib/advisories';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../state/store';
-import { exportProject, computeExportDims, webCodecsSupport } from '../../engine/exporter';
+import { exportProject, computeExportDims, webCodecsSupport, APP_VERSION } from '../../engine/exporter';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../../lib/defaults';
 import { downloadBlob, projectDuration, formatBytes, errorMessage } from '../../lib/utils';
 import { EXPORT_FORMATS, exportFormat, exportKind, FFMPEG_BUILD } from '../../lib/formats';
@@ -89,7 +89,7 @@ export function ExportPanel() {
     : kind === 'image' || kind === 'document'
       ? frames * (settings.format === 'png-sequence' ? dims.width * dims.height * 0.9 : dims.width * dims.height * 0.12)
       : settings.bitrateMbps * 1e6 / 8 * range.duration;
-  const provenance = buildProvenance(project, assets, '1.3.0');
+  const provenance = buildProvenance(project, assets, APP_VERSION);
 
   return (
     <div>

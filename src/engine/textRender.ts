@@ -62,7 +62,7 @@ export class TextRenderer {
     }
     opacity = clamp(opacity, 0, 1);
 
-    const key = JSON.stringify([t.content, content, t.font, t.size, t.color, t.weight, t.italic, t.bg, t.stroke, t.strokeWidth, t.align, t.shadow, t.letterSpacing, projW, projH]);
+    const key = JSON.stringify([t.content, content, t.font, t.size, t.color, t.weight, t.italic, t.bg, t.stroke, t.strokeWidth, t.align, t.shadow, t.letterSpacing, t.gradient, t.rtl, projW, projH]);
     let entry = this.cache.get(clip.id);
     if (!entry || entry.key !== key) {
       const canvas = entry?.canvas ?? document.createElement('canvas');
@@ -113,6 +113,20 @@ export class TextRenderer {
     ctx.font = font;
     ctx.textAlign = t.align;
     ctx.lineJoin = 'round';
+    // Canvas `direction` enables proper RTL shaping (Arabic/Hebrew) via the
+    // browser's HarfBuzz shaper; `rtl` flips the default alignment edge.
+    (ctx as CanvasRenderingContext2D & { direction?: string }).direction = t.rtl ? 'rtl' : 'ltr';
+    // Optional gradient fill spanning the text block. Angle 0 = left→right,
+    // 90 = top→bottom. Built once per rasterization (the canvas is cached).
+    let fillStyle: string | CanvasGradient = t.color;
+    if (t.gradient) {
+      const rad = (t.gradient.angle * Math.PI) / 180;
+      const dx = Math.cos(rad) * maxW / 2, dy = Math.sin(rad) * totalH / 2;
+      const g = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+      g.addColorStop(0, t.gradient.from);
+      g.addColorStop(1, t.gradient.to);
+      fillStyle = g;
+    }
     if (t.shadow) {
       ctx.shadowColor = 'rgba(0,0,0,0.55)';
       ctx.shadowBlur = px * 0.12;
@@ -134,7 +148,7 @@ export class TextRenderer {
             ctx.lineWidth = Math.max(1, t.strokeWidth * px);
             ctx.strokeText(ch, pen, y);
           }
-          ctx.fillStyle = t.color;
+          ctx.fillStyle = fillStyle;
           ctx.fillText(ch, pen, y);
           pen += ctx.measureText(ch).width + spacing;
         }
@@ -145,7 +159,7 @@ export class TextRenderer {
           ctx.lineWidth = Math.max(1, t.strokeWidth * px);
           ctx.strokeText(line, x, y);
         }
-        ctx.fillStyle = t.color;
+        ctx.fillStyle = fillStyle;
         ctx.fillText(line, x, y);
       }
     });

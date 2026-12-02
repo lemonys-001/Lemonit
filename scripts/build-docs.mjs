@@ -16,6 +16,7 @@ const OUT = path.join(ROOT, 'dist', 'docs');
 const PAGES = [
   { file: 'index', title: 'Overview' },
   { file: 'user-guide', title: 'User guide' },
+  { file: 'pro-features', title: 'Pro features' },
   { file: 'photo', title: 'Photo editor' },
   { file: 'ai', title: 'AI features' },
   { file: 'export', title: 'Exporting' },

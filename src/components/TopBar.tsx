@@ -24,6 +24,7 @@ export function TopBar() {
   const setTab = useStore((s) => s.setTab);
   const mode = useStore((s) => s.ui.mode);
   const setMode = useStore((s) => s.setMode);
+  const skillLevel = useStore((s) => s.ui.skillLevel);
   const photoCanUndo = usePhotoStore((s) => s.past.length > 0);
   const photoCanRedo = usePhotoStore((s) => s.future.length > 0);
   const autosaveAt = useStore((s) => s.ui.autosaveAt);
@@ -83,6 +84,14 @@ export function TopBar() {
         </span>
       )}
       <div className="spacer" />
+      {mode === 'video' && (
+        <div className="skill-switch hide-mobile" role="group" aria-label="Editor complexity">
+          <button className={skillLevel === 'beginner' ? 'active' : ''} onClick={() => setUI({ skillLevel: 'beginner' })}
+            aria-pressed={skillLevel === 'beginner'} title="Beginner — a calm, focused set of controls">Beginner</button>
+          <button className={skillLevel === 'pro' ? 'active' : ''} onClick={() => setUI({ skillLevel: 'pro' })}
+            aria-pressed={skillLevel === 'pro'} title="Pro — every advanced control">Pro</button>
+        </div>
+      )}
       <div className="group">
         <button className="icon-btn" onClick={doUndo} disabled={!effCanUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><IconUndo /></button>
         <button className="icon-btn" onClick={doRedo} disabled={!effCanRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><IconRedo /></button>

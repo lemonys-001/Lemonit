@@ -18,6 +18,7 @@ export function MoreMenu() {
   const setProjectName = useStore((s) => s.setProjectName);
   const theme = useStore((s) => s.ui.theme);
   const toggleTheme = useStore((s) => s.toggleTheme);
+  const skillLevel = useStore((s) => s.ui.skillLevel);
   const { canInstall, installed } = useInstallPrompt();
   const [chipHidden, toggleChip] = useUpdateChipToggle();
   const close = () => setUI({ sheet: null });
@@ -48,6 +49,17 @@ export function MoreMenu() {
           <label htmlFor="more-project-name">Project name</label>
           <input id="more-project-name" className="input" value={project.name}
             onChange={(e) => setProjectName(e.target.value)} spellCheck={false} />
+        </div>
+      )}
+      {mode === 'video' && (
+        <div className="field" style={{ padding: '4px 10px 8px' }}>
+          <label id="more-skill-label">Editor mode</label>
+          <div className="seg" role="group" aria-labelledby="more-skill-label">
+            <button className={skillLevel === 'beginner' ? 'active' : ''} aria-pressed={skillLevel === 'beginner'}
+              onClick={() => setUI({ skillLevel: 'beginner' })}>Beginner</button>
+            <button className={skillLevel === 'pro' ? 'active' : ''} aria-pressed={skillLevel === 'pro'}
+              onClick={() => setUI({ skillLevel: 'pro' })}>Pro</button>
+          </div>
         </div>
       )}
       <button className="ctx-item" role="menuitem" onClick={() => go({ showProjects: true })}>

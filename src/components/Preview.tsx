@@ -104,6 +104,26 @@ export function Preview() {
   const fps = project.settings.fps;
   const step = (dir: number) => { setPlaying(false); setTime(Math.max(0, Math.min(duration, time + dir / fps))); };
 
+  // Scrubber: click or drag to seek; markers render as ticks.
+  const scrubRef = useRef<HTMLDivElement>(null);
+  const scrubbing = useRef(false);
+  const seekFromClientX = (clientX: number) => {
+    const el = scrubRef.current;
+    if (!el || duration <= 0) return;
+    const rect = el.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    setTime(frac * duration);
+  };
+  const onScrubDown = (e: React.PointerEvent) => {
+    scrubbing.current = true;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setPlaying(false);
+    seekFromClientX(e.clientX);
+  };
+  const onScrubMove = (e: React.PointerEvent) => { if (scrubbing.current) seekFromClientX(e.clientX); };
+  const onScrubUp = (e: React.PointerEvent) => { scrubbing.current = false; try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ } };
+  const playedPct = duration > 0 ? (time / duration) * 100 : 0;
+
   return (
     <div className="preview">
       <div className="preview-stage" ref={stageRef}>
@@ -126,6 +146,34 @@ export function Preview() {
         <div className="preview-badge">
           <span className="badge">{project.settings.width}×{project.settings.height}</span>
           <span className="badge">{fps} fps</span>
+        </div>
+      </div>
+      <div className="scrubber-row">
+        <div
+          className="scrubber"
+          ref={scrubRef}
+          role="slider"
+          aria-label="Seek"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration * 100) / 100}
+          aria-valuenow={Math.round(time * 100) / 100}
+          tabIndex={0}
+          onPointerDown={onScrubDown}
+          onPointerMove={onScrubMove}
+          onPointerUp={onScrubUp}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+            if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+            if (e.key === 'Home') { e.preventDefault(); setTime(0); }
+            if (e.key === 'End') { e.preventDefault(); setTime(duration); }
+          }}
+        >
+          <div className="scrubber-track" />
+          <div className="scrubber-fill" style={{ width: `${playedPct}%` }} />
+          {project.markers.map((m, i) => (
+            <span key={i} className="scrubber-marker" style={{ left: `${duration > 0 ? (m / duration) * 100 : 0}%` }} title={`Marker at ${formatTime(m, true, fps)}`} />
+          ))}
+          <div className="scrubber-handle" style={{ left: `${playedPct}%` }} />
         </div>
       </div>
       <div className="preview-controls">

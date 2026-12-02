@@ -52,7 +52,7 @@ jobs:
 
       - name: Test
         run: |
-          node scripts/ci-test.mjs store editing create grade sync local queue formats safety licenses plugins serve photo graphs update native gpu a11y installers installsh
+          node scripts/ci-test.mjs store editing create grade sync local queue formats safety licenses plugins polish serve photo graphs update native gpu a11y installers installsh
 
       # Pages must be enabled once in repo Settings → Pages → Source: GitHub
       # Actions (the Actions token cannot create the site itself). After that,

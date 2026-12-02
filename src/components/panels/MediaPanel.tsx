@@ -6,8 +6,10 @@ import { deleteMedia } from '../../db';
 import { addAssetToTimeline } from '../../lib/actions';
 import { ASPECT_PRESETS } from '../../lib/defaults';
 import { formatBytes, formatDuration } from '../../lib/utils';
-import { IconUpload, IconFilm, IconMusic, IconPlus, IconTrash, IconGrid, IconFolder } from '../Icons';
+import { IconUpload, IconFilm, IconMusic, IconPlus, IconTrash, IconGrid, IconFolder, IconVideo } from '../Icons';
 import { EmptyHint } from '../ui';
+import { RecordPanel } from '../RecordPanel';
+import { canRecord } from '../../lib/screenRecord';
 import { IMPORT_ACCEPT, PROJECT_ACCEPT, SUBTITLE_ACCEPT, FONT_ACCEPT, classifyFile } from '../../lib/formats';
 import { importTimelineFile } from '../../lib/interchangeActions';
 import { importSubtitleFile } from '../../lib/subtitleActions';
@@ -26,6 +28,7 @@ export function MediaPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragover, setDragover] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [showRecord, setShowRecord] = useState(false);
 
   const list = Object.values(assets).filter((a) => !a.proxyOf).sort((a, b) => b.createdAt - a.createdAt);
 
@@ -142,6 +145,12 @@ export function MediaPanel() {
         <input ref={fileRef} type="file" multiple hidden accept={`${IMPORT_ACCEPT},${SUBTITLE_ACCEPT},${FONT_ACCEPT},${PROJECT_ACCEPT}`} onChange={(e) => { if (e.target.files) void onFiles(e.target.files); e.target.value = ''; }} />
       </div>
 
+      {canRecord() && (
+        <button className="btn block record-open" onClick={() => setShowRecord(true)}>
+          <IconVideo style={{ width: 15, height: 15 }} /> Record screen or camera
+        </button>
+      )}
+
       <div className="panel-section">
         <div className="panel-label">Project shape</div>
         <div className="seg" style={{ flexWrap: 'wrap' }}>
@@ -243,6 +252,8 @@ export function MediaPanel() {
       )}
 
       <button className="btn block ghost" onClick={() => setUI({ showProjects: true })}><IconFolder style={{ width: 15, height: 15 }} /> Open / manage projects</button>
+
+      {showRecord && <RecordPanel onClose={() => setShowRecord(false)} />}
     </div>
   );
 }
