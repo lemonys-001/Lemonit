@@ -46,7 +46,7 @@ Legend: ✅ done · 🚧 in progress · 🔜 planned ·  exploring
 
 ## Community
 - ✅ Issue/PR templates, CONTRIBUTING, CODE_OF_CONDUCT, this roadmap
-- 🔜 Free plugin/extension API + docs + GitHub-based community registry (no paid store)
+- ✅ Free plugin/extension API + docs + GitHub-based community registry (no paid store)
 - 🔜 Community template/preset sharing via open repos
 - ✅ Optional "Support the project" link (no nag screens)
 
@@ -54,7 +54,7 @@ Legend: ✅ done · 🚧 in progress · 🔜 planned ·  exploring
 - ✅ Settings panel, shortcut customization, language switcher, local preferences
 - ✅ Opt-in update checker, changelog, prefilled bug-report button
 - ✅ Help docs (13 pages), in-app tips
-- 🔜 Sample projects; beginner/pro mode toggle
+- ✅ Sample projects · 🔜 beginner/pro mode toggle
 
 ## Accessibility & international
 - ✅ Screen-reader labels, keyboard-only nav, high contrast, scalable UI, reduce motion
@@ -64,7 +64,7 @@ Legend: ✅ done · 🚧 in progress · 🔜 planned ·  exploring
 ## Developer quality
 - ✅ Clean module structure; CI (Actions) with 18 test suites; automated render tests
 - ✅ README with setup + architecture; per-platform builds (web/desktop/Android)
-- 🔜 Plugin API docs; perf benchmarks; reproducible builds + signed releases
+- ✅ Plugin API docs · 🔜 perf benchmarks; reproducible builds + signed releases
 - 💡 Safari/Firefox/real-device GPU & WebCodecs verification matrix
 
 ## How to influence this

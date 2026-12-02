@@ -63,7 +63,7 @@ jobs:
 
       - name: Test app logic + update checker
         run: |
-          node scripts/ci-test.mjs store editing create grade sync local queue formats safety licenses photo update native gpu a11y
+          node scripts/ci-test.mjs store editing create grade sync local queue formats safety licenses plugins photo update native gpu a11y
 
       - name: Build web app + docs + sync into Android
         run: |

@@ -21,6 +21,7 @@ const PAGES = [
   { file: 'export', title: 'Exporting' },
   { file: 'codecs', title: 'Codecs & patents' },
   { file: 'shortcuts', title: 'Shortcuts' },
+  { file: 'plugins', title: 'Plugins' },
   { file: 'mobile', title: 'Mobile & touch' },
   { file: 'android', title: 'Android app' },
   { file: 'architecture', title: 'Architecture' },

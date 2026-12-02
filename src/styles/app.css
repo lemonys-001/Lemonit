@@ -646,6 +646,19 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 .recent-name { font-weight: var(--fw-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-del { position: absolute; top: var(--sp-2); right: var(--sp-2); background: var(--surface); color: var(--danger); }
 .home-quick { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.sample-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); }
+.sample-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1);
+  text-align: left; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: var(--sp-3); cursor: pointer;
+  font-family: inherit; color: var(--text); transition: border-color 0.15s var(--ease);
+}
+.sample-card:hover { border-color: var(--accent); }
+.sample-shape {
+  font-size: var(--fs-sm); font-weight: var(--fw-strong); color: var(--accent);
+  border: 1px solid var(--border); border-radius: var(--radius-xs); padding: 2px var(--sp-1);
+}
+.sample-name { font-size: var(--fs-md); font-weight: var(--fw-strong); }
 
 /* ============================================================
    On-canvas crop / mask / draw overlay
@@ -1077,6 +1090,7 @@ html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
   .home-head { padding: var(--sp-3); }
   .home-body { padding: var(--sp-4) var(--sp-3) var(--sp-6); }
   .shape-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sample-grid { grid-template-columns: 1fr; }
   .recent-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .stage-tools { margin-left: var(--sp-1); }
   .stage-hint { font-size: var(--fs-sm); max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
