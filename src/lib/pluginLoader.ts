@@ -31,7 +31,7 @@ function deps(): PluginDeps {
     toast: (msg, kind) => s().toast(msg, kind ?? 'info'),
     subscribe: (fn) => useStore.subscribe((state, prev) => { if (state.project !== prev.project) fn(state.project); }),
     fetch: (url) => fetch(url),
-    appVersion: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.3.0',
+    appVersion: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.0',
   };
 }
 

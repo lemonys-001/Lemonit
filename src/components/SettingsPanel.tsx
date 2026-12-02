@@ -21,6 +21,7 @@ import {
   installedPlugins, fetchRegistry, installFromRegistry, uninstallPlugin, enablePlugin, disablePlugin,
   permissionSummary, DEFAULT_REGISTRY_URL, type InstalledPlugin, type Registry,
 } from '../lib/pluginLoader';
+import { APP_VERSION } from '../lib/appUpdate';
 
 type TabId = 'general' | 'data' | 'performance' | 'privacy' | 'shortcuts' | 'plugins' | 'language' | 'about';
 
@@ -306,7 +307,7 @@ export function SettingsPanel() {
                     <button className="btn sm" onClick={() => {
                       const s = useStore.getState();
                       const draft = buildBugReport({
-                        version: '1.3.0', userAgent: navigator.userAgent,
+                        version: APP_VERSION, userAgent: navigator.userAgent,
                         screen: `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}`,
                         locale: getLocale(),
                         project: {
@@ -455,7 +456,7 @@ export function SettingsPanel() {
 
             {tab === 'about' && (
               <>
-                <h3>Lemonit 1.3.0</h3>
+                <h3>Lemonit {APP_VERSION}</h3>
                 <p className="small">Free and open source under GPL-3.0-or-later. No paywalls, no watermark, no accounts, no tracking.</p>
                 <div className="row gap" style={{ flexWrap: 'wrap' }}>
                   <a className="btn sm" href={`${REPO_URL}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener noreferrer">{t('settings.changelog')}</a>

@@ -22,7 +22,10 @@ import { exportAudioOnly, exportOpus, exportPdf, exportSequence, exportStill } f
 import { exportFormat, type ExportFormatId } from '../lib/formats';
 import { buildProvenance, provenanceLine } from '../lib/aiLabel';
 
-export const APP_VERSION = '1.3.0';
+// Canonical app version: the Vite define in the browser bundle, with a literal
+// fallback for Node test bundles (where the define is absent). Keep the fallback
+// in sync with package.json on release.
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.4.0';
 
 /** WebCodecs codec strings per container choice. */
 export function webCodecsCodec(format: ExportFormatId): { container: 'mp4' | 'webm'; codec: string; muxer: 'avc' | 'V_VP8' | 'V_VP9' | 'V_AV1' } {

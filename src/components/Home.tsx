@@ -69,6 +69,9 @@ export function Home() {
     if (!sample) return;
     const st = useStore.getState();
     st.loadProjectData(sample.project, sample.assets);
+    // Open on a frame where the first title is fully faded in, so the preview
+    // shows real content instead of the black t=0 of a fade-in.
+    st.setTime(0.6);
     enter();
     st.toast(`Opened sample "${sample.project.name}" — it's yours to edit and export`, 'success', 6000);
   };

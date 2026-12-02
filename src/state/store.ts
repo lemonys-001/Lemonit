@@ -82,6 +82,10 @@ export interface UIState {
   cropAspect: string;
   /** Brush settings for the drawing tool. */
   brush: { color: string; width: number; opacity: number; erase: boolean };
+  /** UI complexity. 'beginner' hides advanced inspector sections and dock
+   *  tabs so a first-time editor sees a calm, focused surface; 'pro' shows
+   *  everything. Persisted on the device. */
+  skillLevel: 'beginner' | 'pro';
 }
 
 /** A destructive action awaiting the user's confirmation. */
@@ -250,6 +254,7 @@ export const useStore = create<Store>((set, get) => ({
     stageTool: 'select',
     cropAspect: 'free',
     brush: { color: '#f5d90a', width: 0.012, opacity: 1, erase: false },
+    skillLevel: (localStorage.getItem('lemonit-skill') === 'beginner' ? 'beginner' : 'pro'),
   },
   confirm: null,
   toasts: [],
@@ -745,6 +750,9 @@ export const useStore = create<Store>((set, get) => ({
   setUI: (patch) => {
     if (patch.screen) {
       try { localStorage.setItem('lemonit-screen', patch.screen); } catch { /* private mode */ }
+    }
+    if (patch.skillLevel) {
+      try { localStorage.setItem('lemonit-skill', patch.skillLevel); } catch { /* private mode */ }
     }
     set({ ui: { ...get().ui, ...patch } });
   },
