@@ -3,7 +3,8 @@ import { useStore, useSelectedClips } from '../state/store';
 import type { Clip, KeyframeProp, CurvePoint, Ease } from '../types';
 import { FILTER_PRESETS, defaultPerspective } from '../lib/defaults';
 import { fontChoices } from '../lib/fonts';
-import { setSelectedSpeed, reverseSelected, detachAudio, splitAtPlayhead, trimStartToPlayhead, trimEndToPlayhead } from '../lib/actions';
+import { setSelectedSpeed, reverseSelected, detachAudio, splitAtPlayhead, trimStartToPlayhead, trimEndToPlayhead, repeatSelected } from '../lib/actions';
+import { fitPatch, fillPatch } from '../lib/frameFit';
 import type { PerspectiveSettings } from '../types';
 
 const CORNER_LABEL = { tl: 'Top left', tr: 'Top right', br: 'Bottom right', bl: 'Bottom left' } as const;
@@ -24,7 +25,7 @@ import { MOTION_PRESETS, motionKeyframes } from '../lib/motion';
 import { applyCropAspect } from './StageOverlay';
 import { IconCrop, IconMask } from './Icons';
 import { CurvesEditor } from './CurvesEditor';
-import { IconSplit, IconCopy, IconTrash, IconMusic, IconKeyframe, IconFreeze } from './Icons';
+import { IconSplit, IconCopy, IconTrash, IconMusic, IconKeyframe, IconFreeze, IconRotate } from './Icons';
 import { freezeFrameAtPlayhead } from '../lib/actions';
 
 export function Inspector() {
@@ -35,6 +36,7 @@ export function Inspector() {
   const stageTool = useStore((s) => s.ui.stageTool);
   const cropAspect = useStore((s) => s.ui.cropAspect);
   const pro = useStore((s) => s.ui.skillLevel) === 'pro';
+  const settings = useStore((s) => s.project.settings);
   if (!clip) return null;
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const isMedia = !!asset && asset.kind !== 'image';
@@ -60,6 +62,7 @@ export function Inspector() {
         <div className="row" style={{ gap: 4, marginBottom: 8, flexWrap: 'wrap' }}>
           <button className="btn sm ghost" onClick={splitAtPlayhead} title="Split" aria-label="Split at playhead"><IconSplit style={{ width: 14, height: 14 }} /></button>
           <button className="btn sm ghost" onClick={() => useStore.getState().duplicateClips([clip.id])} title="Duplicate" aria-label="Duplicate clip"><IconCopy style={{ width: 14, height: 14 }} /></button>
+          <button className="btn sm ghost" onClick={() => repeatSelected(2)} title="Repeat ×2 (loop)" aria-label="Repeat clip twice"><IconRotate style={{ width: 14, height: 14 }} /></button>
           {isVideo && <button className="btn sm ghost" onClick={() => void freezeFrameAtPlayhead()} title="Freeze frame" aria-label="Freeze frame"><IconFreeze style={{ width: 14, height: 14 }} /></button>}
           {isVideo && asset?.hasAudio && <button className="btn sm ghost" onClick={() => detachAudio(clip.id)} title="Detach audio" aria-label="Detach audio"><IconMusic style={{ width: 14, height: 14 }} /></button>}
           <button className="btn sm ghost danger" onClick={() => useStore.getState().removeClips([clip.id])} title="Delete" aria-label="Delete clip"><IconTrash style={{ width: 14, height: 14 }} /></button>
@@ -143,6 +146,12 @@ export function Inspector() {
                 onClick={() => update({ keyframes: motionKeyframes(clip, m.id) })}>{m.label}</button>
             ))}
           </div>
+          {asset && !clip.text && (
+            <InspRow label="Frame">
+              <button className="chip" title="Letterbox inside the frame" onClick={() => update(fitPatch())}>Fit</button>
+              <button className="chip" title="Scale to cover the frame (centre crop)" onClick={() => update(fillPatch(asset.width, asset.height, settings.width, settings.height, clip.crop))}>Fill</button>
+            </InspRow>
+          )}
           <InspRow label="Position X"><Slider value={clip.x} min={-1} max={1} onChange={(v) => update({ x: v }, false)} /></InspRow>
           <InspRow label="Position Y"><Slider value={clip.y} min={-1} max={1} onChange={(v) => update({ y: v }, false)} /></InspRow>
           <InspRow label="Scale"><Slider value={clip.scale} min={0.1} max={4} onChange={(v) => update({ scale: v }, false)} format={(v) => `${Math.round(v * 100)}%`} /></InspRow>

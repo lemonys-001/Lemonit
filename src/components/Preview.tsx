@@ -3,10 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { player } from '../engine/player';
 import { formatTime, projectDuration } from '../lib/utils';
-import { IconPlay, IconPause, IconPrev, IconNext, IconFilm } from './Icons';
+import { IconPlay, IconPause, IconPrev, IconNext, IconFilm, IconFrame, IconRotate } from './Icons';
 import { GpuError } from './GpuError';
 import { StageOverlay } from './StageOverlay';
 import { IconCrop, IconMask, IconBrush, IconTarget } from './Icons';
+
+const GUIDE_ORDER = ['none', 'thirds', 'safe', 'both'] as const;
+const GUIDE_LABEL = { none: 'Guides off', thirds: 'Rule of thirds', safe: 'Title / action safe', both: 'Thirds + safe areas' } as const;
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -28,6 +31,8 @@ export function Preview() {
   const stageTool = useStore((s) => s.ui.stageTool);
   const setUI = useStore((s) => s.setUI);
   const selection = useStore((s) => s.selection);
+  const guides = useStore((s) => s.ui.guides);
+  const loopPlayback = useStore((s) => s.ui.loopPlayback);
 
   const onCanvasClick = (e: React.MouseEvent) => {
     if (!pickMode) return;
@@ -132,6 +137,24 @@ export function Preview() {
             (visibility only) so the GPU context is never torn down. */}
         <div className={`preview-canvas-wrap ${!hasContent && !gpuError ? 'empty' : ''}`} ref={wrapRef} style={{ width: fit.w, height: fit.h, cursor: pickMode ? 'crosshair' : 'default' }} onClick={onCanvasClick}>
           <canvas key={canvasKey} ref={canvasRef} className="preview-canvas" style={{ width: '100%', height: '100%' }} />
+          {hasContent && !gpuError && guides !== 'none' && (
+            <div className="preview-guides" aria-hidden="true">
+              {(guides === 'thirds' || guides === 'both') && (
+                <>
+                  <span className="guide-line v" style={{ left: '33.333%' }} />
+                  <span className="guide-line v" style={{ left: '66.667%' }} />
+                  <span className="guide-line h" style={{ top: '33.333%' }} />
+                  <span className="guide-line h" style={{ top: '66.667%' }} />
+                </>
+              )}
+              {(guides === 'safe' || guides === 'both') && (
+                <>
+                  <span className="guide-safe action" title="Action safe (90%)" />
+                  <span className="guide-safe title-safe" title="Title safe (80%)" />
+                </>
+              )}
+            </div>
+          )}
           {hasContent && !gpuError && !pickMode && <StageOverlay width={fit.w} height={fit.h} />}
           {pickMode && <div className="badge" style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)' }}>Click the object to track</div>}
           {!hasContent && !gpuError && (
@@ -200,6 +223,18 @@ export function Preview() {
               {t.icon}
             </button>
           ))}
+        </div>
+        <div className="stage-tools" role="group" aria-label="Preview options">
+          <button className={`icon-btn${guides !== 'none' ? ' active' : ''}`}
+            onClick={() => setUI({ guides: GUIDE_ORDER[(GUIDE_ORDER.indexOf(guides) + 1) % GUIDE_ORDER.length] })}
+            title={`${GUIDE_LABEL[guides]} — click to cycle framing guides`} aria-label={`Framing guides: ${GUIDE_LABEL[guides]}`} aria-pressed={guides !== 'none'}>
+            <IconFrame />
+          </button>
+          <button className={`icon-btn${loopPlayback ? ' active' : ''}`}
+            onClick={() => setUI({ loopPlayback: !loopPlayback })}
+            title={loopPlayback ? 'Loop playback on' : 'Loop playback off'} aria-label="Loop playback" aria-pressed={loopPlayback}>
+            <IconRotate />
+          </button>
         </div>
       </div>
     </div>

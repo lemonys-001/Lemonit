@@ -11,6 +11,7 @@ import { Scopes } from '../Scopes';
 import { matchClipColor, exportClipLut } from '../../lib/grading';
 import { lutExclusions } from '../../lib/grade';
 import { IconWave, IconDownload, IconTarget } from '../Icons';
+import { PresetBar } from '../PresetBar';
 
 export function EffectsPanel() {
   const selected = useSelectedClips();
@@ -82,6 +83,10 @@ export function EffectsPanel() {
         </div>
       </div>
 
+      <div className="panel-section">
+        <div className="panel-label">My looks</div>
+        <PresetBar kind="color" />
+      </div>
       <div className="panel-section">
         <div className="panel-label">LUTs (.cube)</div>
         <button className="btn sm block" onClick={() => fileRef.current?.click()}><IconUpload style={{ width: 14, height: 14 }} /> Import .cube</button>

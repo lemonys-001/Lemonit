@@ -1,8 +1,8 @@
 /** Right-click context menu for timeline clips. */
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
-import { splitAtPlayhead, reverseSelected, detachAudio, freezeFrameAtPlayhead, trimStartToPlayhead, trimEndToPlayhead } from '../lib/actions';
-import { IconSplit, IconCopy, IconTrash, IconRipple, IconReverse, IconMusic, IconFreeze, IconMerge } from './Icons';
+import { splitAtPlayhead, reverseSelected, detachAudio, freezeFrameAtPlayhead, trimStartToPlayhead, trimEndToPlayhead, repeatSelected } from '../lib/actions';
+import { IconSplit, IconCopy, IconTrash, IconRipple, IconReverse, IconMusic, IconFreeze, IconMerge, IconRotate } from './Icons';
 
 export function ContextMenu() {
   const ctx = useStore((s) => s.ui.contextMenu);
@@ -55,6 +55,8 @@ export function ContextMenu() {
     <div className="ctx-menu" style={{ left: x, top: y }} onPointerDown={(e) => e.stopPropagation()}>
       {item('Split at playhead', <IconSplit />, splitAtPlayhead, 'S')}
       {item('Duplicate', <IconCopy />, () => s.duplicateClips([clip.id]), 'Ctrl+D')}
+      {item('Repeat ×2', <IconRotate />, () => { s.select([clip.id]); repeatSelected(2); })}
+      {item('Repeat ×3', <IconRotate />, () => { s.select([clip.id]); repeatSelected(3); })}
       {item('Trim start to playhead', <IconSplit />, () => trimStartToPlayhead(), 'I')}
       {item('Trim end to playhead', <IconSplit />, () => trimEndToPlayhead(), 'O')}
       {item('Merge with next', <IconMerge />, () => s.mergeClips(selection.length > 1 ? selection : [clip.id]))}

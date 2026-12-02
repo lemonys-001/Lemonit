@@ -8,6 +8,7 @@ import { importSubtitleFile, exportSubtitleFile } from '../../lib/subtitleAction
 import { errorMessage } from '../../lib/utils';
 import type { TextStyle } from '../../types';
 import { IconText, IconSticker } from '../Icons';
+import { PresetBar } from '../PresetBar';
 
 const PRESETS: { label: string; preview: string; style: Partial<TextStyle> }[] = [
   { label: 'Title', preview: 'Big Bold Title', style: { size: 0.13, weight: 800, color: '#ffffff', shadow: true, animation: 'pop' } },
@@ -52,6 +53,10 @@ export function TextPanel() {
             <div className="small faint" style={{ marginTop: 4 }}>{p.label}</div>
           </button>
         ))}
+      </div>
+      <div className="panel-section">
+        <div className="panel-label">My text presets</div>
+        <PresetBar kind="text" />
       </div>
       <div className="panel-section">
         <div className="panel-label"><IconSticker style={{ width: 13, height: 13, verticalAlign: -2 }} /> Stickers</div>

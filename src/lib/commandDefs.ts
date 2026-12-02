@@ -9,8 +9,9 @@ import {
   splitAtPlayhead, razorAllTracks, reverseSelected, setSelectedSpeed,
   trimStartToPlayhead, trimEndToPlayhead, rippleTrimToPlayhead, copySelected,
   pasteAtPlayhead, addMarkerAtPlayhead, gotoMarker, soloSelectedTrack,
-  selectAll, detachAudio, totalDuration,
+  selectAll, detachAudio, totalDuration, repeatSelected,
 } from './actions';
+import { fitPatch, fillPatch } from './frameFit';
 import { applyLayout, clearLayout } from './layoutActions';
 import { LAYOUTS } from './layouts';
 import { EXPORT_FORMATS, PROJECT_ACCEPT, SUBTITLE_ACCEPT, FONT_ACCEPT } from './formats';
@@ -47,6 +48,26 @@ export function installCommands(): void {
   add({ id: 'edit.delete', title: 'Delete selected clips', category: 'Edit', shortcut: 'Del', available: hasSelection, run: () => s().removeClips(s().selection) });
   add({ id: 'edit.rippleDelete', title: 'Ripple delete selected clips', category: 'Edit', shortcut: 'Shift+Del', available: hasSelection, run: () => s().removeClips(s().selection, true) });
   add({ id: 'edit.duplicate', title: 'Duplicate selected clips', category: 'Edit', shortcut: 'Ctrl+D', available: hasSelection, run: () => s().duplicateClips(s().selection) });
+  add({ id: 'edit.repeat2', title: 'Repeat selected clip ×2', category: 'Edit', keywords: ['loop', 'duplicate', 'again'], available: hasSelection, run: () => repeatSelected(2) });
+  add({ id: 'edit.repeat3', title: 'Repeat selected clip ×3', category: 'Edit', keywords: ['loop', 'duplicate', 'again'], available: hasSelection, run: () => repeatSelected(3) });
+  add({
+    id: 'transform.fit', title: 'Fit clip inside frame', category: 'Edit', keywords: ['letterbox', 'scale', 'frame'], available: hasSelection,
+    run: () => { const c = s().project.tracks.flatMap((t) => t.clips).find((x) => x.id === s().selection[0]); if (c) s().updateClip(c.id, fitPatch()); },
+  });
+  add({
+    id: 'transform.fill', title: 'Fill frame with clip', category: 'Edit', keywords: ['cover', 'crop', 'scale', 'frame'], available: hasSelection,
+    run: () => {
+      const st = s();
+      const c = st.project.tracks.flatMap((t) => t.clips).find((x) => x.id === st.selection[0]);
+      const a = c?.assetId ? st.assets[c.assetId] : null;
+      if (c && a) st.updateClip(c.id, fillPatch(a.width, a.height, st.project.settings.width, st.project.settings.height, c.crop));
+    },
+  });
+  add({
+    id: 'view.guides', title: 'Cycle framing guides', category: 'View', keywords: ['thirds', 'safe', 'grid', 'overlay'],
+    run: () => { const order = ['none', 'thirds', 'safe', 'both'] as const; const cur = s().ui.guides; s().setUI({ guides: order[(order.indexOf(cur) + 1) % order.length] }); },
+  });
+  add({ id: 'play.loop', title: 'Toggle loop playback', category: 'Playback', keywords: ['repeat', 'cycle'], run: () => s().setUI({ loopPlayback: !s().ui.loopPlayback }) });
   add({ id: 'edit.copy', title: 'Copy selected clips', category: 'Edit', shortcut: 'Ctrl+C', available: hasSelection, run: () => copySelected(false) });
   add({ id: 'edit.cut', title: 'Cut selected clips', category: 'Edit', shortcut: 'Ctrl+X', available: hasSelection, run: () => copySelected(true) });
   add({ id: 'edit.paste', title: 'Paste at playhead', category: 'Edit', shortcut: 'Ctrl+V', run: () => pasteAtPlayhead(false) });

@@ -2,6 +2,7 @@
 import type { Asset, Clip } from '../types';
 import { useStore } from '../state/store';
 import { makeClip } from './defaults';
+import { repeatClipsInTrack } from './repeat';
 import { projectDuration, uid, clamp, errorMessage, formatTime } from './utils';
 import { grabVideoFrame, getMediaURL } from '../engine/media';
 import { putMedia } from '../db';
@@ -379,4 +380,27 @@ export function selectAll(): void {
 
 export function totalDuration(): number {
   return projectDuration(useStore.getState().project.tracks);
+}
+
+/**
+ * Repeat (loop) the selected clips N more times back-to-back. Later clips on
+ * the same track ripple right to make room, and the whole repeat is a single
+ * undo step. The new copies become the selection.
+ */
+export function repeatSelected(times: number): void {
+  const s = useStore.getState();
+  const ids = s.selection;
+  if (!ids.length) { s.toast('Select a clip to repeat', 'info'); return; }
+  const newIds: string[] = [];
+  s.commit((p) => {
+    for (const track of p.tracks) {
+      if (!track.clips.some((c) => ids.includes(c.id))) continue;
+      const { clips, newIds: added } = repeatClipsInTrack(track, ids, times);
+      track.clips = clips;
+      newIds.push(...added);
+    }
+  });
+  useStore.getState().select(newIds);
+  const n = Math.max(1, Math.round(times));
+  s.toast(`Repeated ${ids.length === 1 ? 'clip' : `${ids.length} clips`} ×${n}`, 'success');
 }

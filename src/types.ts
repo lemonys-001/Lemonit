@@ -222,6 +222,8 @@ export interface Asset {
   /** Set when auto-fix produced a corrected copy. */
   fixedFrom?: string;
   ai?: import('./lib/aiLabel').AiUsage[];
+  /** Optional library bin (folder) label. Null/undefined = unsorted. */
+  bin?: string | null;
 }
 
 export type TabId = 'edit' | 'layers' | 'audio' | 'text' | 'draw' | 'effects' | 'ai' | 'export';
