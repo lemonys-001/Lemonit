@@ -28,6 +28,7 @@ const PAGES = [
   { file: 'architecture', title: 'Architecture' },
   { file: 'desktop', title: 'Desktop apps' },
   { file: 'licensing', title: 'Licensing' },
+  { file: 'privacy', title: 'Privacy & reliability' },
   { file: 'faq', title: 'FAQ & troubleshooting' },
 ];
 

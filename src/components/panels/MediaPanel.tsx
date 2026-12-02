@@ -15,6 +15,7 @@ import { importTimelineFile } from '../../lib/interchangeActions';
 import { importSubtitleFile } from '../../lib/subtitleActions';
 import { importFont } from '../../lib/fonts';
 import { checkAsset, fixAsset } from '../../lib/mediaFix';
+import { listBins, assetsInBin, normalizeBinName, renameBinPatches, type BinFilter } from '../../lib/bins';
 import { DEFAULT_NORMALIZE } from '../../lib/normalize';
 import { LOG_FLAVOURS, type LogFlavour } from '../../lib/mediaInfo';
 import { errorMessage } from '../../lib/utils';
@@ -29,8 +30,42 @@ export function MediaPanel() {
   const [dragover, setDragover] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [showRecord, setShowRecord] = useState(false);
+  const updateAsset = useStore((s) => s.updateAsset);
+  const toast = useStore((s) => s.toast);
 
-  const list = Object.values(assets).filter((a) => !a.proxyOf).sort((a, b) => b.createdAt - a.createdAt);
+  // Library bins: derived from asset labels, plus empty bins created this
+  // session (a bin persists once any asset carries its label).
+  const [activeBin, setActiveBin] = useState<BinFilter>('all');
+  const [extraBins, setExtraBins] = useState<string[]>([]);
+  const [newBinOpen, setNewBinOpen] = useState(false);
+  const [newBinName, setNewBinName] = useState('');
+  const [newBinFor, setNewBinFor] = useState<string | null>(null);
+  const [renamingBin, setRenamingBin] = useState(false);
+  const bins = [...new Set([...listBins(assets), ...extraBins])].sort((a, b) => a.localeCompare(b));
+
+  const createBin = (raw: string, moveAssetId?: string | null) => {
+    const name = normalizeBinName(raw);
+    if (!name) { toast('Bin name cannot be empty', 'error'); return; }
+    setExtraBins((b) => [...new Set([...b, name])]);
+    if (moveAssetId) updateAsset(moveAssetId, { bin: name });
+    setActiveBin(name);
+    setNewBinOpen(false); setNewBinName(''); setNewBinFor(null);
+  };
+  const renameBin = (from: string, raw: string) => {
+    const name = normalizeBinName(raw);
+    if (!name) { toast('Bin name cannot be empty', 'error'); return; }
+    for (const p of renameBinPatches(assets, from, name)) updateAsset(p.id, { bin: p.bin });
+    setExtraBins((b) => [...new Set([...b.filter((x) => x !== from), name])]);
+    setActiveBin(name); setRenamingBin(false); setNewBinName('');
+  };
+  const deleteBin = (name: string) => {
+    for (const a of Object.values(assets)) if (a.bin === name) updateAsset(a.id, { bin: null });
+    setExtraBins((b) => b.filter((x) => x !== name));
+    setActiveBin('all');
+    toast(`Bin "${name}" removed — its media stays in the library`, 'info');
+  };
+
+  const list = assetsInBin(assets, activeBin).sort((a, b) => b.createdAt - a.createdAt);
 
   const [fixFor, setFixFor] = useState<string | null>(null);
   const [fixLog, setFixLog] = useState<LogFlavour>('none');
@@ -167,8 +202,47 @@ export function MediaPanel() {
 
       <div className="panel-section">
         <div className="panel-label">Library ({list.length})</div>
+        <div className="bin-bar" role="group" aria-label="Library bins">
+          <button className={`chip${activeBin === 'all' ? ' active' : ''}`} aria-pressed={activeBin === 'all'} onClick={() => setActiveBin('all')}>All</button>
+          <button className={`chip${activeBin === 'unsorted' ? ' active' : ''}`} aria-pressed={activeBin === 'unsorted'} onClick={() => setActiveBin('unsorted')}>Unsorted</button>
+          {bins.map((b) => (
+            <button key={b} className={`chip${activeBin === b ? ' active' : ''}`} aria-pressed={activeBin === b}
+              onClick={() => setActiveBin(b)} title={`Bin: ${b}`}>
+              <IconFolder style={{ width: 12, height: 12 }} /> {b}
+            </button>
+          ))}
+          <button className="chip" onClick={() => { setNewBinOpen((v) => !v); setNewBinFor(null); setRenamingBin(false); }} aria-expanded={newBinOpen}>+ Bin</button>
+        </div>
+        {newBinOpen && (
+          <div className="row gap" style={{ marginBottom: 8 }}>
+            <input className="input" autoFocus value={newBinName} placeholder={newBinFor ? 'New bin for this clip…' : 'New bin name…'}
+              aria-label="New bin name" maxLength={30}
+              onChange={(e) => setNewBinName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') createBin(newBinName, newBinFor); if (e.key === 'Escape') { setNewBinOpen(false); setNewBinFor(null); } }} />
+            <button className="btn sm primary" onClick={() => createBin(newBinName, newBinFor)}>Create</button>
+          </div>
+        )}
+        {activeBin !== 'all' && activeBin !== 'unsorted' && (
+          renamingBin ? (
+            <div className="row gap" style={{ marginBottom: 8 }}>
+              <input className="input" autoFocus defaultValue={activeBin} aria-label="Rename bin" maxLength={30}
+                onChange={(e) => setNewBinName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') renameBin(activeBin, newBinName || activeBin); if (e.key === 'Escape') setRenamingBin(false); }} />
+              <button className="btn sm" onClick={() => renameBin(activeBin, newBinName || activeBin)}>Rename</button>
+            </div>
+          ) : (
+            <div className="row gap" style={{ marginBottom: 8 }}>
+              <button className="btn sm ghost" onClick={() => { setRenamingBin(true); setNewBinName(activeBin); }}>Rename bin</button>
+              <button className="btn sm ghost danger" onClick={() => deleteBin(activeBin)}>Delete bin</button>
+            </div>
+          )
+        )}
         {list.length === 0 ? (
-          <EmptyHint icon={<IconGrid />}>Your imported media appears here. Drag a card onto the timeline.</EmptyHint>
+          <EmptyHint icon={<IconGrid />}>
+            {activeBin === 'all' ? 'Your imported media appears here. Drag a card onto the timeline.'
+              : activeBin === 'unsorted' ? 'Everything is sorted into bins.'
+              : 'This bin is empty — use a card’s ⋯ menu → Move to bin.'}
+          </EmptyHint>
         ) : (
           <div className="media-grid">
             {list.map((a) => (
@@ -211,6 +285,19 @@ export function MediaPanel() {
                         <IconFilm /> {checking === a.id ? 'Checking…' : 'Check & fix footage'}
                       </button>
                     )}
+                    <div className="ctx-sep" />
+                    <div className="ctx-item faint small" style={{ cursor: 'default' }}>Move to bin</div>
+                    {bins.map((b) => (
+                      <button key={b} className="ctx-item" role="menuitem" onClick={() => { updateAsset(a.id, { bin: b }); setMenuFor(null); }}>
+                        <IconFolder /> {b}{a.bin === b ? ' ✓' : ''}
+                      </button>
+                    ))}
+                    <button className="ctx-item" role="menuitem" onClick={() => { updateAsset(a.id, { bin: null }); setMenuFor(null); }}>
+                      <IconFolder /> Unsorted{!a.bin ? ' ✓' : ''}
+                    </button>
+                    <button className="ctx-item" role="menuitem" onClick={() => { setNewBinFor(a.id); setNewBinOpen(true); setMenuFor(null); }}>
+                      <IconPlus /> New bin…
+                    </button>
                     {a.origin?.note && (
                       <div className="ctx-item faint small" style={{ cursor: 'default', whiteSpace: 'normal' }}>{a.origin.note}</div>
                     )}

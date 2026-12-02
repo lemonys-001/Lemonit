@@ -459,6 +459,7 @@ export function SettingsPanel() {
                 <h3>Lemonit {APP_VERSION}</h3>
                 <p className="small">Free and open source under GPL-3.0-or-later. No paywalls, no watermark, no accounts, no tracking.</p>
                 <div className="row gap" style={{ flexWrap: 'wrap' }}>
+                  <button className="btn sm" onClick={() => useStore.getState().setUI({ showSettings: false, showWhatsNew: true })}>What’s new</button>
                   <a className="btn sm" href={`${REPO_URL}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener noreferrer">{t('settings.changelog')}</a>
                   <a className="btn sm" href={`${REPO_URL}/blob/main/THIRD_PARTY_LICENSES.md`} target="_blank" rel="noopener noreferrer">{t('settings.licenses')}</a>
                   <a className="btn sm" href={`${REPO_URL}/issues/new/choose`} target="_blank" rel="noopener noreferrer">{t('settings.bugReport')}</a>

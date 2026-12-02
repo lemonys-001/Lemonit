@@ -21,7 +21,9 @@ import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { installCommands } from './lib/commandDefs';
 import { loadSavedFonts } from './lib/fonts';
 import { installScriptingApi } from './lib/scripting';
-import { isNativeApp } from './lib/appUpdate';
+import { isNativeApp, APP_VERSION } from './lib/appUpdate';
+import { WhatsNew } from './components/WhatsNew';
+import { shouldShowWhatsNew, lastSeenVersion } from './lib/whatsNew';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PhotoApp } from './components/photo/PhotoApp';
 import { Home } from './components/Home';
@@ -92,6 +94,15 @@ export default function App() {
 
   // Ask the browser not to evict our IndexedDB media under storage pressure.
   useEffect(() => { void requestPersistence().catch(() => false); }, []);
+
+  // What's New: once per version, after onboarding, in the editor. Bundled
+  // notes only — no network. Dismissal records the seen version on-device.
+  useEffect(() => {
+    if (ui.showOnboarding || ui.screen !== 'editor') return;
+    if (shouldShowWhatsNew(lastSeenVersion(), APP_VERSION)) {
+      useStore.getState().setUI({ showWhatsNew: true });
+    }
+  }, [ui.showOnboarding, ui.screen]);
 
   // load last autosaved project once
   useEffect(() => {
@@ -212,6 +223,7 @@ export default function App() {
       {ui.showOnboarding && <Onboarding />}
       {ui.showShortcuts && <Shortcuts />}
       {ui.showProjects && <Projects />}
+      {ui.showWhatsNew && !ui.showOnboarding && <WhatsNew onClose={() => useStore.getState().setUI({ showWhatsNew: false })} />}
     </div>
   );
 }

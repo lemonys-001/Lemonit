@@ -66,6 +66,55 @@ A slim **scrubber** sits under the preview. Click or drag to seek; markers show
 as ticks. It is keyboard accessible (arrow keys step a frame, Home/End jump to
 the ends) and complements the timeline playhead.
 
+## Loop & repeat
+
+Right-click a clip (or use the inspector / command palette) and choose
+**Repeat ×2** or **Repeat ×3**. Copies are placed back-to-back after the
+original and later clips on the track ripple right to make room. The whole
+repeat is a single undo step.
+
+## Fit / Fill framing
+
+With a media clip selected, **Transform → Frame** offers:
+
+- **Fit** — letterbox the clip inside the frame (scale 1, centred).
+- **Fill** — scale the clip to cover the frame with a centre crop, using the
+  same contain-fit math as the renderer, so the export matches the preview.
+
+## Media bins
+
+The library can be organised into **bins** (folders). Use the bin bar above the
+library to filter by **All**, **Unsorted**, or a named bin; **+ Bin** creates a
+new one. A card's **⋯ menu → Move to bin** assigns it. Bins can be renamed
+(merging into an existing name) or deleted — deleting a bin keeps its media.
+
+## Shareable presets
+
+In the **Text** tab (*My text presets*) and **Effects** tab (*My looks*):
+
+- **Save current** stores the selected clip's text style or colour grade.
+- Click a preset to apply it to the selected clip.
+- **Export / Import** moves the whole preset library as a small JSON file you
+  can share with anyone — no account, no store.
+
+Text presets never carry the words (`content`), and looks never carry a local
+LUT id (which would dangle on another machine). Curves travel with the look.
+
+## Preview guides & loop playback
+
+Two toggles sit beside the canvas tools:
+
+- **Framing guides** cycles rule-of-thirds → title/action-safe → both → off.
+  Guides are a preview aid only and are never exported.
+- **Loop playback** wraps playback at the end of the timeline instead of
+  stopping. The choice is remembered on the device.
+
+## What's New
+
+After an update, a small dialog summarises the release once. The notes are
+bundled with the app (no network) and it can be reopened from
+**Settings → About → What's new**.
+
 ## A note on honesty
 
 These are real, working features, but a few limits are worth stating plainly:

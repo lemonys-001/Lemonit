@@ -5,6 +5,34 @@ All notable changes to Lemonit are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Lemonit is free, open source
 (GPL-3.0-or-later), local-first, with no accounts, no watermark and no tracking.
 
+## [1.5.0] — 2026-11-29
+
+A second feature-parity batch, plus the first GitHub Release since 1.2.1.
+
+### Added
+- **Loop & repeat.** Repeat the selected clip ×2 / ×3 from the context menu,
+  the inspector, or the command palette; later clips ripple to make room and
+  the whole repeat is one undo step.
+- **Fit / Fill framing.** One tap to letterbox a clip inside the frame (Fit) or
+  scale it to cover the frame with a centre crop (Fill), using the renderer's
+  own contain-fit math so preview and export agree.
+- **Media bins.** Organise the library into named bins, filter by bin, move
+  clips between bins, and rename or delete bins — like a classic project panel.
+- **Shareable style presets.** Save a text style or colour look, apply it to any
+  clip, and export/import the whole preset library as a small JSON file. Text
+  presets never carry the words; looks never carry a local LUT id.
+- **Preview guides.** Rule-of-thirds and title/action-safe overlays (visual
+  only, never exported), cycled from the preview or the palette.
+- **Loop playback.** A toggle that wraps preview playback at the timeline end.
+- **What's New.** Bundled, once-per-version release notes (no network), also
+  reachable from Settings → About.
+- New palette commands: repeat ×2/×3, fit/fill frame, cycle guides, toggle loop.
+- New `test:features` suite (54 checks) wired into all CI workflows.
+
+### Changed
+- Version bumped to **1.5.0** (web, lockfile and Android `versionCode 10500`).
+- Docs: Pro features page expanded; new privacy & reliability page.
+
 ## [1.4.0] — 2026-11-29
 
 A polish and feature-parity release: a calmer, more capable editor.
@@ -66,5 +94,6 @@ See the Git history and `ROADMAP.md` for the foundation: the WebGL compositor,
 timeline editing, on-device AI (captions, background removal, TTS, denoise), the
 photo editor, the export catalogue, and Android/desktop packaging.
 
+[1.5.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.5.0
 [1.4.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.4.0
 [1.3.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.3.0

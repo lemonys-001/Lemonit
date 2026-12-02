@@ -86,6 +86,12 @@ export interface UIState {
    *  tabs so a first-time editor sees a calm, focused surface; 'pro' shows
    *  everything. Persisted on the device. */
   skillLevel: 'beginner' | 'pro';
+  /** Framing guides drawn over the preview (visual only, never exported). */
+  guides: 'none' | 'thirds' | 'safe' | 'both';
+  /** Loop preview playback at the end of the timeline. Persisted. */
+  loopPlayback: boolean;
+  /** Force-open the What's New dialog (Settings → About). */
+  showWhatsNew: boolean;
 }
 
 /** A destructive action awaiting the user's confirmation. */
@@ -255,6 +261,9 @@ export const useStore = create<Store>((set, get) => ({
     cropAspect: 'free',
     brush: { color: '#f5d90a', width: 0.012, opacity: 1, erase: false },
     skillLevel: (localStorage.getItem('lemonit-skill') === 'beginner' ? 'beginner' : 'pro'),
+    guides: 'none',
+    loopPlayback: localStorage.getItem('lemonit-loop') === '1',
+    showWhatsNew: false,
   },
   confirm: null,
   toasts: [],
@@ -753,6 +762,9 @@ export const useStore = create<Store>((set, get) => ({
     }
     if (patch.skillLevel) {
       try { localStorage.setItem('lemonit-skill', patch.skillLevel); } catch { /* private mode */ }
+    }
+    if (patch.loopPlayback !== undefined) {
+      try { localStorage.setItem('lemonit-loop', patch.loopPlayback ? '1' : '0'); } catch { /* private mode */ }
     }
     set({ ui: { ...get().ui, ...patch } });
   },

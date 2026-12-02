@@ -164,8 +164,17 @@ export class Player {
         // playing media backwards (HTMLMediaElement cannot run in reverse).
         const rate = s.shuttle || 1;
         let t = s.time + dt * rate;
-        if (t >= dur) { t = dur; s.setPlaying(false); }
-        if (t <= 0 && rate < 0) { t = 0; s.setPlaying(false); }
+        if (t >= dur) {
+          if (s.ui.loopPlayback && dur > 0 && rate > 0) {
+            // Loop playback: wrap to the start and keep rolling. The audio
+            // sync path re-seeks on the time jump, same as a manual scrub.
+            t = t % dur;
+          } else { t = dur; s.setPlaying(false); }
+        }
+        if (t <= 0 && rate < 0) {
+          if (s.ui.loopPlayback && dur > 0) { t = dur + (t % dur); }
+          else { t = 0; s.setPlaying(false); }
+        }
         s.setTime(Math.max(0, t));
         this.dirty = true;
       }

@@ -54,7 +54,7 @@ ok('docs nav includes codecs + licensing', /codecs/.test(nav) && /licensing/.tes
 
 console.log('[licenses] package metadata');
 const pkg = JSON.parse(read('package.json'));
-ok('version is 1.4.0', pkg.version === '1.4.0');
+ok('version is 1.5.0', pkg.version === '1.5.0');
 ok('licenses script is wired', pkg.scripts.licenses === 'node scripts/gen-licenses.mjs');
 
 console.log(`\n${pass} passed, ${fail} failed`);
