@@ -17,8 +17,12 @@ import { BINDINGS, bindingRows, keymapConflicts, loadKeymap, normalizeCombo, res
 import { LOCALES, getLocale, setLocale, t, translationCoverage, formatDate, formatBytesLocalized } from '../lib/i18n';
 import { errorMessage, formatBytes } from '../lib/utils';
 import { getMediaURL } from '../engine/media';
+import {
+  installedPlugins, fetchRegistry, installFromRegistry, uninstallPlugin, enablePlugin, disablePlugin,
+  permissionSummary, DEFAULT_REGISTRY_URL, type InstalledPlugin, type Registry,
+} from '../lib/pluginLoader';
 
-type TabId = 'general' | 'data' | 'performance' | 'privacy' | 'shortcuts' | 'language' | 'about';
+type TabId = 'general' | 'data' | 'performance' | 'privacy' | 'shortcuts' | 'plugins' | 'language' | 'about';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'general', label: 'General' },
@@ -26,6 +30,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'performance', label: 'Performance' },
   { id: 'privacy', label: 'Privacy' },
   { id: 'shortcuts', label: 'Shortcuts' },
+  { id: 'plugins', label: 'Plugins' },
   { id: 'language', label: 'Language' },
   { id: 'about', label: 'About' },
 ];
@@ -45,6 +50,10 @@ export function SettingsPanel() {
   const [listening, setListening] = useState<string | null>(null);
   const [locale, setLocaleState] = useState(getLocale());
   const [busy, setBusy] = useState('');
+  const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
+  const [registry, setRegistry] = useState<Registry | null>(null);
+  const [registryErr, setRegistryErr] = useState('');
+  const [consent, setConsent] = useState<Registry['plugins'][number] | null>(null);
 
   const projectId = useStore((s) => s.project.id);
 
@@ -56,6 +65,7 @@ export function SettingsPanel() {
     void listBackups(projectId).then(setBackups).catch(() => undefined);
     const s = useStore.getState();
     void findMissingMedia(s.project, s.assets).then(setMissing).catch(() => undefined);
+    setPlugins(installedPlugins());
   }, [open, projectId]);
 
   useEffect(() => {
@@ -344,6 +354,81 @@ export function SettingsPanel() {
                 ))}
                 <button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => { resetKeymap(); setKeymap({}); }}>{t('common.reset')} all shortcuts</button>
                 <p className="small faint">{BINDINGS.length} rebindable actions. Keys not listed here keep their built-in behaviour.</p>
+              </>
+            )}
+
+            {tab === 'plugins' && (
+              <>
+                <p className="small">
+                  Plugins are free, open-source add-ons that register new commands. They run on this
+                  device with only the permissions they declare. Install ones you trust —
+                  <a href="docs/plugins.html" target="_blank" rel="noopener noreferrer"> how plugins work</a>.
+                </p>
+                <div className="panel-label" style={{ marginTop: 8 }}>Installed</div>
+                {plugins.length === 0 && <p className="small faint">No plugins installed yet.</p>}
+                {plugins.map((p) => (
+                  <div key={p.manifest.id} className="model-row">
+                    <div className="m-info">
+                      <b>{p.manifest.name} <span className="small faint">v{p.manifest.version}</span></b>
+                      <span className="small faint">{p.manifest.description}</span>
+                      <span className="small faint">{p.manifest.license} · {permissionSummary(p.manifest).join(' · ') || 'no permissions'}</span>
+                    </div>
+                    <label className="check-row" style={{ margin: 0 }}>
+                      <input type="checkbox" checked={p.enabled} onChange={(e) => {
+                        if (e.target.checked) void enablePlugin(p.manifest.id).then(() => setPlugins(installedPlugins()));
+                        else { disablePlugin(p.manifest.id); setPlugins(installedPlugins()); }
+                      }} />
+                      <span className="small">{p.enabled ? 'On' : 'Off'}</span>
+                    </label>
+                    <button className="icon-btn" aria-label={`Uninstall ${p.manifest.name}`}
+                      onClick={() => { uninstallPlugin(p.manifest.id); setPlugins(installedPlugins()); }}><IconTrash /></button>
+                  </div>
+                ))}
+
+                <div className="panel-label" style={{ marginTop: 12 }}>Community registry</div>
+                <div className="row gap" style={{ flexWrap: 'wrap' }}>
+                  <button className="btn sm" onClick={() => {
+                    setRegistryErr('');
+                    void fetchRegistry().then(setRegistry).catch((e) => setRegistryErr(e instanceof Error ? e.message : String(e)));
+                  }}>Browse community plugins</button>
+                  <span className="small faint">{DEFAULT_REGISTRY_URL.replace('https://', '')}</span>
+                </div>
+                {registryErr && <p className="small" role="alert">{registryErr}</p>}
+                {registry && registry.plugins.map((entry) => {
+                  const installed = plugins.some((x) => x.manifest.id === entry.id);
+                  return (
+                    <div key={entry.id} className="model-row">
+                      <div className="m-info">
+                        <b>{entry.name} <span className="small faint">v{entry.version}</span></b>
+                        <span className="small faint">{entry.description}</span>
+                        <span className="small faint">{entry.license} · {entry.author}</span>
+                      </div>
+                      {installed
+                        ? <span className="small faint">Installed</span>
+                        : <button className="btn sm" onClick={() => setConsent(entry)}>Install…</button>}
+                    </div>
+                  );
+                })}
+
+                {consent && (
+                  <div className="warn-box" role="dialog" aria-label={`Install ${consent.name}`}>
+                    <b>Install {consent.name} v{consent.version}?</b>
+                    <p className="small">{consent.description} — by {consent.author}, {consent.license}.</p>
+                    <p className="small"><b>It will be able to:</b></p>
+                    <ul className="small">{permissionSummary(consent).map((x) => <li key={x}>{x}</li>)}</ul>
+                    <p className="small faint">Source: {consent.entry}</p>
+                    <div className="row gap">
+                      <button className="btn sm primary" onClick={() => {
+                        const entry = consent;
+                        setConsent(null);
+                        void installFromRegistry(entry)
+                          .then(() => { setPlugins(installedPlugins()); useStore.getState().toast(`${entry.name} installed`, 'success'); })
+                          .catch((e) => useStore.getState().toast(e instanceof Error ? e.message : String(e), 'error'));
+                      }}>Install</button>
+                      <button className="btn sm ghost" onClick={() => setConsent(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 

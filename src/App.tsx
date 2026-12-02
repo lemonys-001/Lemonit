@@ -32,6 +32,7 @@ import { useAutosave } from './hooks/useAutosave';
 import { useDataSafety } from './hooks/useDataSafety';
 import { applyPrefs } from './lib/prefs';
 import { initLocale } from './lib/i18n';
+import { activateInstalled } from './lib/pluginLoader';
 import { loadLastProject, requestPersistence } from './db';
 import { importFiles } from './engine/media';
 import { addAssetToTimeline } from './lib/actions';
@@ -61,6 +62,11 @@ export default function App() {
     void loadSavedFonts();
     applyPrefs();
     void initLocale();
+    // Activate user-installed community plugins (opt-in, local).
+    void activateInstalled().then((results) => {
+      const failed = results.filter((r) => r.error);
+      if (failed.length) useStore.getState().toast(`${failed.length} plugin${failed.length === 1 ? '' : 's'} failed to load — see Settings → Plugins`, 'error', 8000);
+    });
   }, []);
   useAutosave();
   useDataSafety();

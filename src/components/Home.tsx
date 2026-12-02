@@ -14,6 +14,7 @@ import { IMPORT_ACCEPT, PROJECT_ACCEPT } from '../lib/formats';
 import { importFiles } from '../engine/media';
 import { t as tr } from '../lib/i18n';
 import { useLocale } from '../hooks/useLocale';
+import { SAMPLES, buildSample } from '../lib/samples';
 import { addAssetToTimeline } from '../lib/actions';
 import { formatBytes, errorMessage } from '../lib/utils';
 import { projectDuration } from '../lib/utils';
@@ -62,6 +63,15 @@ export function Home() {
   useEffect(() => { void refresh(); }, []);
 
   const enter = () => setUI({ screen: 'editor', showOnboarding: false });
+
+  const openSample = (id: string) => {
+    const sample = buildSample(id);
+    if (!sample) return;
+    const st = useStore.getState();
+    st.loadProjectData(sample.project, sample.assets);
+    enter();
+    st.toast(`Opened sample "${sample.project.name}" — it's yours to edit and export`, 'success', 6000);
+  };
 
   const start = (shape: Shape) => {
     const st = useStore.getState();
@@ -195,6 +205,19 @@ export function Home() {
                   <IconPlus /> {tr('home.importMedia')}
                 </button>
               </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="home-section">
+          <div className="home-section-head"><h2>{tr('home.samples')}</h2></div>
+          <div className="sample-grid">
+            {SAMPLES.map((smp) => (
+              <button key={smp.id} className="sample-card" onClick={() => openSample(smp.id)}>
+                <span className="sample-shape">{smp.shape}</span>
+                <span className="sample-name">{smp.name}</span>
+                <span className="small faint">{smp.description}</span>
+              </button>
             ))}
           </div>
         </section>

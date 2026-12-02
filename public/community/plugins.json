@@ -1,0 +1,38 @@
+{
+  "name": "Lemonit community plugins",
+  "plugins": [
+    {
+      "id": "community.lowerthird",
+      "name": "Lower Third",
+      "version": "1.0.0",
+      "description": "Adds a styled name/title lower third at the playhead.",
+      "author": "Lemonit community",
+      "license": "CC0-1.0",
+      "homepage": "https://github.com/lemonys-001/Lemonit/tree/main/public/community/plugins",
+      "permissions": ["commands", "project:write", "toast"],
+      "entry": "https://lemonys-001.github.io/Lemonit/community/plugins/lower-third.js"
+    },
+    {
+      "id": "community.titlecard",
+      "name": "Title Card",
+      "version": "1.0.0",
+      "description": "Adds a centred title card at the playhead.",
+      "author": "Lemonit community",
+      "license": "CC0-1.0",
+      "homepage": "https://github.com/lemonys-001/Lemonit/tree/main/public/community/plugins",
+      "permissions": ["commands", "project:write", "toast"],
+      "entry": "https://lemonys-001.github.io/Lemonit/community/plugins/title-card.js"
+    },
+    {
+      "id": "community.socialpreset",
+      "name": "Social Preset",
+      "version": "1.0.0",
+      "description": "Switches to a vertical 1080x1920 social canvas and opens export.",
+      "author": "Lemonit community",
+      "license": "MIT",
+      "homepage": "https://github.com/lemonys-001/Lemonit/tree/main/public/community/plugins",
+      "permissions": ["commands", "project:write", "toast"],
+      "entry": "https://lemonys-001.github.io/Lemonit/community/plugins/social-preset.js"
+    }
+  ]
+}
