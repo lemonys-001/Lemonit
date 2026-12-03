@@ -390,8 +390,8 @@ export const useStore = create<Store>((set, get) => ({
       const count = p.tracks.filter((t) => t.kind === kind).length;
       const track = makeTrack(kind, `${kind[0].toUpperCase()}${kind.slice(1)} ${count + 1}`);
       track.id = id;
-      // keep ordering: text, overlay, video..., audio...
-      const order: Record<TrackKind, number> = { text: 0, overlay: 1, video: 2, audio: 3 };
+      // VN-style display order, top to bottom: audio, text, overlay, video...
+      const order: Record<TrackKind, number> = { audio: 0, text: 1, overlay: 2, video: 3 };
       const idx = p.tracks.findIndex((t) => order[t.kind] > order[kind]);
       if (idx === -1) p.tracks.push(track);
       else p.tracks.splice(idx, 0, track);

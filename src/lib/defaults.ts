@@ -118,7 +118,10 @@ export function makeProject(name = 'Untitled project'): Project {
     name,
     version: 1,
     settings: { width: 1920, height: 1080, fps: 30, background: '#000000', duckDb: -12 },
-    tracks: [makeTrack('text', 'Text'), makeTrack('overlay', 'Overlay'), makeTrack('video', 'Video 1'), makeTrack('audio', 'Audio 1')],
+    // VN-style display order, top to bottom: audio, text, overlay, then the
+    // base video filmstrip. The compositor paints by kind independently, so
+    // this only changes how the lanes stack in the timeline.
+    tracks: [makeTrack('audio', 'Audio 1'), makeTrack('text', 'Text'), makeTrack('overlay', 'Overlay'), makeTrack('video', 'Video 1')],
     markers: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),

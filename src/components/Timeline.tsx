@@ -16,7 +16,13 @@ import { getPeaks } from '../db';
 import {
   IconSplit, IconTrash, IconRipple, IconCopy, IconZoomIn, IconZoomOut, IconMagnet,
   IconPlus, IconVolume, IconMute, IconEye, IconEyeOff, IconLock, IconUnlock, IconFilm,
+  IconMusic, IconText, IconSticker,
 } from './Icons';
+
+/** VN-style track-kind glyph shown in the compact track head. */
+const TRACK_ICON: Record<Track['kind'], React.ReactNode> = {
+  video: <IconFilm />, overlay: <IconSticker />, text: <IconText />, audio: <IconMusic />,
+};
 
 const PAD = 200;
 
@@ -245,6 +251,7 @@ export function Timeline() {
 
   return (
     <div className="timeline">
+      <TimelineOverview scrollRef={scrollRef} tracks={project.tracks} zoom={zoom} headW={HEAD_W} duration={duration} />
       <div className="timeline-toolbar">
         <button className="icon-btn" onClick={splitAtPlayhead} title="Split at playhead (S)" aria-label="Split at playhead"><IconSplit /></button>
         <button className="icon-btn" disabled={!selection.length} onClick={() => useStore.getState().removeClips(selection)} title="Delete (Del)" aria-label="Delete selected clips"><IconTrash /></button>
@@ -343,6 +350,89 @@ export function Timeline() {
   );
 }
 
+/**
+ * VN-style overview strip: a miniature of the whole timeline with a draggable
+ * viewport window. Click or drag to scroll the main timeline. Pure navigation —
+ * it renders no `.clip` nodes, so selection/automation are unaffected.
+ */
+function TimelineOverview({ scrollRef, tracks, zoom, headW, duration }: {
+  scrollRef: React.RefObject<HTMLDivElement>;
+  tracks: Track[]; zoom: number; headW: number; duration: number;
+}) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ left: 0, width: 0, total: 1 });
+  const [barW, setBarW] = useState(0);
+  const dragging = useRef(false);
+
+  useEffect(() => {
+    const el = scrollRef.current, bar = barRef.current;
+    if (!el || !bar) return;
+    const update = () => {
+      setView({ left: el.scrollLeft, width: el.clientWidth, total: Math.max(1, el.scrollWidth) });
+      setBarW(bar.clientWidth);
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el); ro.observe(bar);
+    return () => { el.removeEventListener('scroll', update); ro.disconnect(); };
+  }, [scrollRef, zoom, duration, headW, tracks]);
+
+  // Always render the bar so its width can be measured; collapse it when the
+  // project is empty. Returning null here would mean barRef never attaches and
+  // barW could never become non-zero.
+  const active = duration > 0 && barW > 0;
+  const scale = barW / view.total;
+  const winLeft = view.left * scale;
+  const winW = Math.max(14, view.width * scale);
+
+  const scrollTo = (clientX: number) => {
+    const el = scrollRef.current, bar = barRef.current;
+    if (!el || !bar) return;
+    const rect = bar.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    el.scrollLeft = frac * view.total - el.clientWidth / 2;
+  };
+
+  return (
+    <div
+      className={`tl-overview ${active ? '' : 'empty'}`}
+      ref={barRef}
+      role="scrollbar"
+      aria-label="Timeline overview"
+      aria-orientation="horizontal"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration)}
+      aria-valuenow={Math.round(view.left / Math.max(1, zoom))}
+      tabIndex={active ? 0 : -1}
+      onPointerDown={(e) => { if (!active) return; dragging.current = true; try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* noop */ } scrollTo(e.clientX); }}
+      onPointerMove={(e) => { if (dragging.current) scrollTo(e.clientX); }}
+      onPointerUp={() => { dragging.current = false; }}
+      onPointerCancel={() => { dragging.current = false; }}
+      onKeyDown={(e) => {
+        const el = scrollRef.current; if (!el || !active) return;
+        if (e.key === 'ArrowLeft') { e.preventDefault(); el.scrollLeft -= 80; }
+        if (e.key === 'ArrowRight') { e.preventDefault(); el.scrollLeft += 80; }
+      }}
+    >
+      {active && (
+        <>
+          <div className="tl-ov-lanes" aria-hidden>
+            {tracks.map((tr) => (
+              <div className="tl-ov-lane" key={tr.id}>
+                {tr.clips.map((c) => (
+                  <span key={c.id} className={`tl-ov-clip ${tr.kind}`} style={{ left: (headW + c.start * zoom) * scale, width: Math.max(2, c.duration * zoom * scale) }} />
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="tl-ov-window" style={{ left: winLeft, width: winW }} aria-hidden />
+        </>
+      )}
+    </div>
+  );
+}
+
 function RulerTicks({ zoom, width, duration }: { zoom: number; width: number; duration: number }) {
   const headW = useHeadWidth();
   const ticks = useMemo(() => {
@@ -412,7 +502,7 @@ function TrackRow({ track, zoom, snap, setSnapLine }: {
   return (
     <div className={`track ${track.kind} ${track.locked ? 'locked' : ''} ${track.hidden ? 'hidden-track' : ''}`}>
       <div className="track-head">
-        <span className="tname" title={track.name}>{track.name}</span>
+        <span className="tname" title={track.name}><span className="ticon" aria-hidden>{TRACK_ICON[track.kind]}</span>{track.name}</span>
         <div className="tbtns">
           {track.kind !== 'text' && (
             <button className={`icon-btn ${track.muted ? 'active' : ''}`} onClick={() => toggleTrack(track.id, 'muted')}
@@ -735,7 +825,8 @@ function Waveform({ peaks, width }: { peaks: Float32Array; width: number }) {
     c.height = h;
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, c.width, h);
-    ctx.fillStyle = 'rgba(77, 208, 166, 0.85)';
+    // VN-style light lavender waveform over the purple audio lane.
+    ctx.fillStyle = 'rgba(196, 181, 253, 0.9)';
     const n = peaks.length;
     for (let x = 0; x < c.width; x++) {
       const idx = Math.floor((x / c.width) * n);
