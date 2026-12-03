@@ -4,6 +4,7 @@ import { usePhotoStore } from '../state/photoStore';
 import { isNativeApp } from '../lib/appUpdate';
 import { promptInstall, useInstallPrompt } from '../hooks/useInstallPrompt';
 import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook, IconVideo, IconPhoto, IconGrid, IconHome } from './Icons';
+import { AspectPill } from './AspectPill';
 
 /**
  * Documentation. The native APK bundles the docs so they open offline from the
@@ -53,6 +54,7 @@ export function TopBar() {
 
   return (
     <header className="topbar">
+      {mode === 'video' && <AspectPill />}
       <div className="brand">
         <IconLemon className="logo" />
         <span className="name hide-mobile">Lemonit</span>

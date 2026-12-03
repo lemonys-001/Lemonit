@@ -2,20 +2,25 @@
    Lemonit design system — dark-first, light optional.
    ============================================================ */
 :root {
-  --accent: #f5d90a;
-  --accent-strong: #ffe23d;
-  --accent-ink: #1a1600;
+  /* VN-style identity: a cool blue UI accent on near-black surfaces. The lemon
+     brand mark keeps its own warm yellow (--brand); clip selection uses VN's
+     signature gold (--select). */
+  --accent: #4a9eff;
+  --accent-strong: #61a5ff;
+  --accent-ink: #0a1224;
+  --brand: #f5d90a;
+  --select: #f5a623;
   --lime: #b8f135;
   --danger: #ff5c6c;
   --ok: #3ddc84;
   --info: #5b9dff;
 
-  --bg: #0b0d10;
-  --surface: #14171c;
-  --surface-2: #1b1f26;
-  --surface-3: #232833;
-  --border: #2a303a;
-  --border-soft: #20252e;
+  --bg: #0a0b0d;
+  --surface: #121316;
+  --surface-2: #18191d;
+  --surface-3: #1f2126;
+  --border: #26282e;
+  --border-soft: #1c1e23;
   --text: #e9ecf1;
   --text-dim: #98a2b3;
   /* AA on every surface it lands on (worst case 5.19:1 on --surface-3). */
@@ -53,25 +58,29 @@
   --mono: 'SF Mono', ui-monospace, 'Cascadia Code', 'Courier New', monospace;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Pro polish: layered depth, soft accent fills, track colour coding. */
-  --accent-soft: rgba(245, 217, 10, 0.14);
-  --accent-glow: rgba(245, 217, 10, 0.35);
-  --glass: rgba(20, 23, 28, 0.82);
-  --grad-panel: linear-gradient(180deg, rgba(255,255,255,0.025) 0%, rgba(255,255,255,0) 120px);
-  --grad-hero: radial-gradient(1200px 500px at 15% -10%, rgba(245,217,10,0.10) 0%, rgba(184,241,53,0.05) 35%, rgba(11,13,16,0) 70%);
-  --track-video: #5b9dff;
-  --track-overlay: #b88cff;
-  --track-text: #f5d90a;
-  --track-audio: #3ddc84;
-  --ring-soft: 0 0 0 1px rgba(255,255,255,0.04) inset;
+  /* VN-style depth + track colour coding: purple audio, teal text, blue
+     overlay, filmstrip video with a gold selection. */
+  --accent-soft: rgba(74, 158, 255, 0.16);
+  --accent-glow: rgba(74, 158, 255, 0.35);
+  --glass: rgba(16, 17, 20, 0.85);
+  --grad-panel: linear-gradient(180deg, rgba(255,255,255,0.02) 0%, rgba(255,255,255,0) 120px);
+  --grad-hero: radial-gradient(1200px 500px at 15% -10%, rgba(74,158,255,0.10) 0%, rgba(74,158,255,0.04) 35%, rgba(10,11,13,0) 70%);
+  --track-video: #f5a623;
+  --track-overlay: #3b82f6;
+  --track-text: #2dd4bf;
+  --track-audio: #8b5cf6;
+  --playhead: #ffffff;
+  --ring-soft: 0 0 0 1px rgba(255,255,255,0.03) inset;
   color-scheme: dark;
 }
 
 :root[data-theme='light'] {
-  --accent: #d9b800;
-  --accent-strong: #c9a800;
-  /* Dark ink on yellow in BOTH themes: cream-on-yellow was 1.87:1. */
-  --accent-ink: #1a1600;
+  --accent: #4a86f7;
+  --accent-strong: #3b82f6;
+  /* Dark ink on the blue accent in BOTH themes clears AA. */
+  --accent-ink: #0a1224;
+  --brand: #d9b800;
+  --select: #e08a00;
   --lime: #7cb518;
   /* The dark theme's bright red only reaches 2.5:1 on a light surface; danger
      text needs its own deeper red here (worst case 5.01:1). */
@@ -89,15 +98,16 @@
   --focus-ring: #1a56c4;
   --shadow: 0 8px 30px rgba(20, 30, 50, 0.14);
   --shadow-sm: 0 2px 10px rgba(20, 30, 50, 0.1);
-  --accent-soft: rgba(217, 184, 0, 0.14);
-  --accent-glow: rgba(217, 184, 0, 0.3);
+  --accent-soft: rgba(74, 134, 247, 0.14);
+  --accent-glow: rgba(74, 134, 247, 0.28);
   --glass: rgba(255, 255, 255, 0.85);
   --grad-panel: linear-gradient(180deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 120px);
-  --grad-hero: radial-gradient(1200px 500px at 15% -10%, rgba(217,184,0,0.12) 0%, rgba(124,181,24,0.06) 35%, rgba(238,240,244,0) 70%);
-  --track-video: #2f6fd6;
-  --track-overlay: #8a5cd6;
-  --track-text: #b89b00;
-  --track-audio: #1f9d5c;
+  --grad-hero: radial-gradient(1200px 500px at 15% -10%, rgba(74,134,247,0.12) 0%, rgba(74,134,247,0.05) 35%, rgba(238,240,244,0) 70%);
+  --track-video: #e08a00;
+  --track-overlay: #2f6fd6;
+  --track-text: #0d9488;
+  --track-audio: #7c3aed;
+  --playhead: #1b1f27;
   --ring-soft: 0 0 0 1px rgba(0,0,0,0.03) inset;
   color-scheme: light;
 }
@@ -162,7 +172,7 @@ button { cursor: pointer; }
 /* Solid text — the yellow→lime gradient fill measured 1.9:1 on white.
    The lemon mark carries the brand colour instead. */
 .brand .name { color: var(--text); }
-.brand .logo { color: var(--accent); }
+.brand .logo { color: var(--brand); }
 .project-name {
   background: transparent; border: 1px solid transparent; border-radius: var(--radius-xs);
   padding: var(--sp-1) var(--sp-2); min-width: 80px; max-width: 220px; color: var(--text); font-weight: var(--fw-strong);
@@ -312,7 +322,7 @@ button { cursor: pointer; }
   display: flex; flex-direction: column;
 }
 .clip:hover { border-color: var(--text-faint); }
-.clip.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm); }
+.clip.selected { border-color: var(--select); box-shadow: 0 0 0 1px var(--select), var(--shadow-sm); }
 .clip.dragging { opacity: 0.85; cursor: grabbing; z-index: 20; box-shadow: var(--shadow); }
 .clip .clip-thumbs { position: absolute; inset: 0; display: flex; opacity: 0.5; }
 .clip .clip-thumbs img { height: 100%; width: auto; object-fit: cover; flex-shrink: 0; }
@@ -330,15 +340,17 @@ button { cursor: pointer; }
 .clip .clip-tag { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
 .clip .clip-meta { font-size: var(--fs-sm); color: var(--text-dim); margin-top: auto; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
 :root[data-theme='light'] .clip .clip-meta { text-shadow: 0 1px 2px rgba(255,255,255,0.6); }
-.clip.video { background: linear-gradient(180deg, #24344d 0%, #1b2739 100%); }
-.clip.overlay { background: linear-gradient(180deg, #2e2745 0%, #241f36 100%); }
-.clip.audio { background: linear-gradient(180deg, #1f3a2e 0%, #182c23 100%); }
-.clip.text { background: linear-gradient(180deg, #3a2f16 0%, #2c2410 100%); }
+/* VN track colours: filmstrip video on dark, blue overlay, purple audio,
+   teal text. */
+.clip.video { background: linear-gradient(180deg, #1d2027 0%, #14161c 100%); }
+.clip.overlay { background: linear-gradient(180deg, #1e3a8a 0%, #172b66 100%); }
+.clip.audio { background: linear-gradient(180deg, #3d2f66 0%, #2c2250 100%); }
+.clip.text { background: linear-gradient(180deg, #0f3d38 0%, #0b2e2b 100%); }
 /* Light tints so the dark theme ink stays readable on audio/text clips. */
-:root[data-theme='light'] .clip.video { background: linear-gradient(180deg, #dde8f7 0%, #cfdff2 100%); }
-:root[data-theme='light'] .clip.overlay { background: linear-gradient(180deg, #e7dff7 0%, #dcd2f0 100%); }
-:root[data-theme='light'] .clip.audio { background: #dff0e6; }
-:root[data-theme='light'] .clip.text { background: #f6ecd2; }
+:root[data-theme='light'] .clip.video { background: linear-gradient(180deg, #e8eaee 0%, #dde0e6 100%); }
+:root[data-theme='light'] .clip.overlay { background: linear-gradient(180deg, #dbe7fb 0%, #cfdff7 100%); }
+:root[data-theme='light'] .clip.audio { background: linear-gradient(180deg, #e9e2f7 0%, #ddd2f0 100%); }
+:root[data-theme='light'] .clip.text { background: linear-gradient(180deg, #d7f0ec 0%, #c8e8e2 100%); }
 .clip .waveform { position: absolute; inset: 0; z-index: 1; }
 /* Fine pointers get a 24px hit area (the visible grip stays 3px). 9px was
    almost impossible to grab with a mouse; coarse pointers keep the 44px floor
@@ -371,8 +383,8 @@ button { cursor: pointer; }
 .clip .kf-diamond { position: absolute; bottom: 3px; width: 6px; height: 6px; background: var(--accent-strong); transform: rotate(45deg); z-index: 6; border-radius: 1px; opacity: 0; transition: opacity 0.12s var(--ease); box-shadow: 0 0 0 1px rgba(0,0,0,0.35); pointer-events: none; }
 .clip:hover .kf-diamond, .clip.selected .kf-diamond { opacity: 1; }
 
-.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-strong); z-index: 15; pointer-events: none; box-shadow: 0 0 8px var(--accent-glow); }
-.playhead::before { content: ''; position: absolute; top: 0; left: -6px; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 10px solid var(--accent-strong); filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4)); }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--playhead); z-index: 15; pointer-events: none; box-shadow: 0 0 6px rgba(0,0,0,0.5); }
+.playhead::before { content: ''; position: absolute; top: 0; left: -6px; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 10px solid var(--playhead); filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4)); }
 .playhead-handle { position: absolute; top: 0; width: 14px; height: 26px; left: -7px; cursor: ew-resize; pointer-events: auto; z-index: 16; }
 /* Marker flags on the ruler */
 .marker-flag { position: absolute; top: 0; width: 12px; height: 14px; margin-left: -6px; padding: 0; border: none; background: var(--lime); clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%); cursor: pointer; z-index: 17; }
@@ -694,7 +706,7 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
   border-bottom: 1px solid var(--border-soft);
 }
 .home-brand { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-lg); font-weight: var(--fw-strong); letter-spacing: -0.02em; }
-.home-brand svg { width: 26px; height: 26px; color: var(--accent); }
+.home-brand svg { width: 26px; height: 26px; color: var(--brand); }
 .home-actions { display: flex; align-items: center; gap: var(--sp-1); }
 .home-body { max-width: 1080px; margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--sp-7); }
 .home-hero { margin-bottom: var(--sp-6); }
@@ -1039,6 +1051,53 @@ html[dir="rtl"] .settings-tab { text-align: right; }
 html[dir="rtl"] .toolbar, html[dir="rtl"] .timeline, html[dir="rtl"] .stage { direction: ltr; }
 html[dir="rtl"] .check-row { flex-direction: row-reverse; }
 html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
+
+/* ---------- VN-style centred aspect pill ---------- */
+.topbar { position: relative; }
+.aspect-pill-wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; }
+.aspect-pill {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2); border-radius: 20px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font-size: var(--fs-sm); font-weight: var(--fw-strong); white-space: nowrap;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.aspect-pill:hover { border-color: var(--accent); background: var(--surface-3); }
+.aspect-pill svg { color: var(--text-dim); }
+.aspect-caret { color: var(--text-faint); font-size: var(--fs-sm); }
+/* Fixed so the top bar's overflow:hidden cannot clip the dropdown. */
+.aspect-menu { position: fixed; top: calc(var(--topbar-h) + 4px); left: 50%; transform: translateX(-50%); min-width: 220px; }
+.aspect-menu .ctx-item { justify-content: space-between; }
+.aspect-menu .ctx-item.active { color: var(--accent); }
+.aspect-ratio-id { font-weight: var(--fw-strong); }
+/* The crowded top bar only has room for the centred pill on wide screens. */
+@media (max-width: 1150px) { .aspect-pill-wrap { display: none; } }
+
+/* ---------- VN-style track-head kind icons ---------- */
+.track-head .tname::before { display: none; }
+.track-head .ticon { display: inline-flex; flex: none; color: var(--text-faint); }
+.track-head .ticon svg { width: 14px; height: 14px; }
+.track.video .track-head .ticon { color: var(--track-video); }
+.track.overlay .track-head .ticon { color: var(--track-overlay); }
+.track.text .track-head .ticon { color: var(--track-text); }
+.track.audio .track-head .ticon { color: var(--track-audio); }
+
+/* ---------- VN-style timeline overview / minimap ---------- */
+.tl-overview {
+  position: relative; height: 26px; flex-shrink: 0; overflow: hidden;
+  background: var(--bg); border-bottom: 1px solid var(--border-soft);
+  cursor: pointer; touch-action: none;
+}
+.tl-overview.empty { height: 0; border-bottom: none; }
+.tl-overview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tl-ov-lanes { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 3px 0; }
+.tl-ov-lane { position: relative; height: 3px; width: 100%; }
+.tl-ov-clip { position: absolute; top: 0; bottom: 0; border-radius: 1px; background: var(--text-faint); }
+.tl-ov-clip.video { background: var(--track-video); }
+.tl-ov-clip.overlay { background: var(--track-overlay); }
+.tl-ov-clip.text { background: var(--track-text); }
+.tl-ov-clip.audio { background: var(--track-audio); }
+.tl-ov-window { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 2px; pointer-events: none; }
 
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr) !important; }
