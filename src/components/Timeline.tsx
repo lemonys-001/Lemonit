@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { Clip, Track } from '../types';
 import { clamp, formatTime, projectDuration } from '../lib/utils';
+import { keyTimes } from '../lib/keyframeNav';
 import { resolveStart } from '../lib/overlap';
 import { addAssetToTimeline, splitAtPlayhead } from '../lib/actions';
 import { TRANSITIONS } from '../lib/defaults';
@@ -532,6 +533,68 @@ function TrackRow({ track, zoom, snap, setSnapLine }: {
   );
 }
 
+/**
+ * Keyframe diamonds on a clip: one per unique key time. Click jumps the
+ * playhead to the key; drag retimes every property keyed there. The drag shows
+ * a ghost and commits once on release, so the button never remounts mid-drag
+ * and the whole retime is a single undo step.
+ */
+function KeyframeDiamonds({ clip, zoom, width }: { clip: Clip; zoom: number; width: number }) {
+  const times = useMemo(() => keyTimes(clip).slice(0, 12), [clip]);
+  const dragRef = useRef<{ i: number; t0: number; px: number; last: number; moved: boolean } | null>(null);
+  const [ghost, setGhost] = useState<{ i: number; t: number } | null>(null);
+  if (!times.length) return null;
+  return (
+    <>
+      {times.map((t, i) => {
+        const shown = ghost?.i === i ? ghost.t : t;
+        return (
+          <button
+            key={i}
+            className="kf-diamond"
+            style={{ left: clamp(shown * zoom, 2, width - 8) }}
+            title={`Keyframe at ${formatTime(t, true)} — drag to move, click to jump`}
+            aria-label={`Keyframe at ${formatTime(t, true)}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              useStore.getState().select([clip.id]);
+              try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* noop */ }
+              dragRef.current = { i, t0: t, px: e.clientX, last: t, moved: false };
+            }}
+            onPointerMove={(e) => {
+              const d = dragRef.current;
+              if (!d || d.i !== i) return;
+              const dx = e.clientX - d.px;
+              if (!d.moved && Math.abs(dx) < 3) return;
+              d.moved = true;
+              d.last = clamp(d.t0 + dx / zoom, 0, clip.duration);
+              setGhost({ i, t: d.last });
+            }}
+            onPointerUp={(e) => {
+              const d = dragRef.current;
+              dragRef.current = null;
+              setGhost(null);
+              try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); } catch { /* noop */ }
+              if (!d) return;
+              if (d.moved) useStore.getState().moveKeyframe(clip.id, d.t0, d.last, true);
+              else { useStore.getState().setPlaying(false); useStore.getState().setTime(clip.start + d.t0); }
+            }}
+            onPointerCancel={() => { dragRef.current = null; setGhost(null); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault(); e.stopPropagation();
+                useStore.getState().setPlaying(false);
+                useStore.getState().setTime(clip.start + t);
+              }
+            }}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
   clip: Clip; track: Track; zoom: number;
   snap: (v: number, ignoreId?: string) => number;
@@ -765,9 +828,7 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
         </span>
       </div>
       {clip.transitionOut && <div className="transition-badge" title={`Transition: ${clip.transitionOut.type}`}>⇄</div>}
-      {Object.values(clip.keyframes).flat().filter(Boolean).slice(0, 12).map((kf, i) => (
-        <div key={i} className="kf-diamond" style={{ left: clamp(kf!.t * zoom, 2, width - 8) }} />
-      ))}
+      <KeyframeDiamonds clip={clip} zoom={zoom} width={width} />
       {!track.locked && track.kind !== 'audio' && (
         <button
           className={`trans-handle ${clip.transitionOut ? 'set' : ''}`}

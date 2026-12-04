@@ -8,6 +8,7 @@ import { splitAtPlayhead, freezeFrameAtPlayhead, reverseSelected, selectAll,
   gotoMarker, addMarkerAtPlayhead, soloSelectedTrack } from '../lib/actions';
 import { projectDuration, downloadBlob, clamp } from '../lib/utils';
 import { handleCustomKey, loadKeymap } from '../lib/keymap';
+import { toggleTransformKeyframe, gotoKeyframe } from '../lib/transformActions';
 
 /** Elements that own their own Space/Enter/Arrow behaviour. */
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]';
@@ -142,9 +143,17 @@ export function useKeyboard() {
           break;
         case 'q': case 'Q': if (!mod) { e.preventDefault(); rippleTrimToPlayhead('start'); } break;
         case 'w': case 'W': if (!mod) { e.preventDefault(); rippleTrimToPlayhead('end'); } break;
+        // Keyframes: D toggles the transform diamond at the playhead, Shift+D
+        // toggles auto-key, Alt+[ / Alt+] jump between the clip's keys.
+        case 'd': case 'D':
+          if (mod) break; // Ctrl+D duplicates, handled above
+          e.preventDefault();
+          if (e.shiftKey) s.setUI({ autoKey: !s.ui.autoKey });
+          else toggleTransformKeyframe();
+          break;
         // Markers: Shift+M toggles one at the playhead, [ / ] jump between them.
-        case '[': if (!mod) { e.preventDefault(); gotoMarker(-1); } break;
-        case ']': if (!mod) { e.preventDefault(); gotoMarker(1); } break;
+        case '[': if (!mod) { e.preventDefault(); if (e.altKey) gotoKeyframe(-1); else gotoMarker(-1); } break;
+        case ']': if (!mod) { e.preventDefault(); if (e.altKey) gotoKeyframe(1); else gotoMarker(1); } break;
         case '?': s.setUI({ showShortcuts: true }); break;
         case 'Escape':
           s.select([]);

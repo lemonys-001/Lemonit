@@ -7,6 +7,16 @@
 export interface WhatsNewEntry { title: string; items: { heading: string; body: string }[] }
 
 export const WHATS_NEW: Record<string, WhatsNewEntry> = {
+  '1.6.0': {
+    title: 'What’s new in Lemonit 1.6.0',
+    items: [
+      { heading: 'Edit right on the frame', body: 'Select a layer and drag it to move, pull a corner to resize, or use the top handle to rotate — no panel, no typing numbers.' },
+      { heading: 'One-tap keyframes', body: 'The diamond button (or D) keys position, size, rotation and opacity at the playhead. Tap again to remove.' },
+      { heading: 'Auto-key', body: 'Arm auto-key (Shift+D) and every canvas edit records a keyframe automatically, like a traditional NLE.' },
+      { heading: 'Draggable keyframes', body: 'Keyframe diamonds on the timeline are now live: click to jump to a key, drag to retime it. Alt+[ / Alt+] hop between keys.' },
+      { heading: 'Works in Beginner mode', body: 'All of the above is reachable without the Pro numeric panels — direct manipulation for everyone.' },
+    ],
+  },
   '1.5.0': {
     title: 'What’s new in Lemonit 1.5.0',
     items: [

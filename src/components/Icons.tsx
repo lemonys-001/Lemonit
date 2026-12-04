@@ -45,6 +45,7 @@ export const IconSpeed = (p: P) => <svg {...base(p)}><path d="M12 14l4-4M3.3 17a
 export const IconCrop = (p: P) => <svg {...base(p)}><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14" /></svg>;
 export const IconRotate = (p: P) => <svg {...base(p)}><path d="M21 12a9 9 0 1 1-3-6.7M21 3v5h-5" /></svg>;
 export const IconKeyframe = (p: P) => <svg {...base(p)}><path d="M12 3l7 9-7 9-7-9z" /></svg>;
+export const IconAutoKey = (p: P) => <svg {...base(p)}><path d="M12 3l7 9-7 9-7-9z" /><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none" /></svg>;
 export const IconLayers = (p: P) => <svg {...base(p)}><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5" /></svg>;
 export const IconPalette = (p: P) => <svg {...base(p)}><path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8z" /><circle cx="7.5" cy="11.5" r="1" fill="currentColor" /><circle cx="10.5" cy="7.5" r="1" fill="currentColor" /><circle cx="15" cy="8" r="1" fill="currentColor" /></svg>;
 export const IconChip = (p: P) => <svg {...base(p)}><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg>;

@@ -17,6 +17,12 @@ import {
 import { appendPoint, makeStroke, simplify } from '../lib/drawing';
 import { layerRows } from '../lib/layers';
 import type { Clip } from '../types';
+import {
+  effectiveTransform, gizmoBoxFor, boxCenter, movePatch, scaleFromDrag, rotationFromDrag,
+  GIZMO_SCALE_MIN, GIZMO_SCALE_MAX, type Transform,
+} from '../lib/gizmo';
+import { clamp } from '../lib/utils';
+import { applyTransformPatch } from '../lib/transformActions';
 
 const ZERO_CROP = { l: 0, t: 0, r: 0, b: 0 };
 
@@ -29,6 +35,7 @@ export function StageOverlay({ width, height }: { width: number; height: number 
   const project = useStore((s) => s.project);
   const assets = useStore((s) => s.assets);
   const selection = useStore((s) => s.selection);
+  const time = useStore((s) => s.time);
   const tool = useStore((s) => s.ui.stageTool);
   const cropAspect = useStore((s) => s.ui.cropAspect);
   const brush = useStore((s) => s.ui.brush);
@@ -147,6 +154,78 @@ export function StageOverlay({ width, height }: { width: number; height: number 
     useStore.getState().select([]);
   };
 
+  // ---- direct manipulation: move / scale / rotate gizmo ------------------
+  // The selected layer gets a transform box right on the frame: drag the body
+  // to move, a corner to resize, the top handle to rotate. Edits route through
+  // applyTransformPatch so animated properties key at the playhead instead of
+  // fighting the animation, and one drag is exactly one undo step.
+  const gizmoRef = useRef<{
+    mode: 'move' | 'scale' | 'rotate'; clipId: string;
+    start: [number, number]; center: [number, number]; t0: Transform; moved: boolean;
+  } | null>(null);
+  const [readout, setReadout] = useState<string | null>(null);
+
+  const gizmoLocal = clip ? Math.max(0, Math.min(clip.duration, time - clip.start)) : 0;
+  const eff = clip ? effectiveTransform(clip, gizmoLocal) : null;
+  const visual = !!clip && layerRows(project).some((r) => r.clip.id === clip.id);
+  const gBox = clip && eff && visual
+    ? gizmoBoxFor(clip, srcW, srcH, project.settings.width, project.settings.height, eff)
+    : null;
+
+  const gizmoText = (mode: 'move' | 'scale' | 'rotate', t: Transform): string =>
+    mode === 'move' ? `X ${Math.round(t.x * 100)}% · Y ${Math.round(t.y * 100)}%`
+      : mode === 'scale' ? `${Math.round(t.scale * 100)}%`
+        : `${Math.round(t.rotation)}°`;
+
+  const beginGizmo = (e: React.PointerEvent, mode: 'move' | 'scale' | 'rotate') => {
+    if (!clip || !eff || !gBox) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try { rootRef.current?.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    gizmoRef.current = {
+      mode, clipId: clip.id, start: toFrame(e.clientX, e.clientY),
+      center: boxCenter(gBox), t0: eff, moved: false,
+    };
+    setReadout(gizmoText(mode, eff));
+  };
+
+  const moveGizmo = (e: React.PointerEvent) => {
+    const g = gizmoRef.current;
+    if (!g) return;
+    const [fx, fy] = toFrame(e.clientX, e.clientY);
+    let patch: Record<string, number>;
+    if (g.mode === 'move') {
+      let dx = fx - g.start[0];
+      let dy = fy - g.start[1];
+      // Shift locks to the dominant axis; Alt opts out of centre snapping.
+      if (e.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
+      patch = movePatch(g.t0, dx, dy, !e.altKey);
+    } else if (g.mode === 'scale') {
+      let scale = scaleFromDrag(g.t0.scale, g.center[0], g.center[1], g.start[0], g.start[1], fx, fy);
+      if (e.shiftKey) scale = clamp(Math.round(scale * 4) / 4, GIZMO_SCALE_MIN, GIZMO_SCALE_MAX);
+      patch = { scale };
+    } else {
+      patch = { rotation: rotationFromDrag(g.center[0], g.center[1], g.start[0], g.start[1], fx, fy, g.t0.rotation, e.shiftKey) };
+    }
+    if (!g.moved) {
+      // Snapshot lazily on the first real change so a click never makes a
+      // no-op undo entry — the same contract the inspector sliders follow.
+      const t0 = g.t0 as unknown as Record<string, number>;
+      if (!Object.entries(patch).some(([k, v]) => Math.abs(v - t0[k]) > 1e-6)) return;
+      g.moved = true;
+      useStore.getState().beginHistory();
+    }
+    applyTransformPatch(g.clipId, patch, false);
+    setReadout(gizmoText(g.mode, { ...g.t0, ...patch }));
+  };
+
+  const endGizmo = (e: React.PointerEvent) => {
+    if (!gizmoRef.current) return;
+    gizmoRef.current = null;
+    setReadout(null);
+    try { rootRef.current?.releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
+  };
+
   // ---- freehand drawing -------------------------------------------------
   const strokeRef = useRef<{ id: string; points: number[] } | null>(null);
   const [ink, setInk] = useState<number[]>([]);
@@ -190,9 +269,33 @@ export function StageOverlay({ width, height }: { width: number; height: number 
   }, [tool, setUI]);
 
   if (tool === 'select') {
-    // Still capture clicks so a layer can be picked on the canvas, but stay
-    // invisible and let the canvas show through.
-    return <div ref={rootRef} className="stage-overlay pick" onPointerDown={onPointerDown} />;
+    // Clicks pick a layer; the selected layer shows a transform gizmo so it can
+    // be moved, resized and rotated right on the frame — no panel required.
+    const gx = gBox ? { x: gBox.x * width, y: gBox.y * height, w: gBox.w * width, h: gBox.h * height } : null;
+    return (
+      <div ref={rootRef} className="stage-overlay pick" onPointerDown={onPointerDown}
+        onPointerMove={moveGizmo} onPointerUp={endGizmo} onPointerCancel={endGizmo}>
+        {gx && eff && (
+          <div className="gizmo-box" data-gizmo={clip!.id}
+            style={{
+              left: gx.x, top: gx.y, width: gx.w, height: gx.h,
+              transform: eff.rotation ? `rotate(${eff.rotation}deg)` : undefined,
+            }}
+            onPointerDown={(e) => beginGizmo(e, 'move')}>
+            {(['nw', 'ne', 'se', 'sw'] as const).map((h) => (
+              <div key={h} className={`stage-handle gizmo-handle h-${h}`} data-handle={h}
+                style={{ left: h.includes('w') ? '0%' : '100%', top: h.includes('n') ? '0%' : '100%' }}
+                title="Drag to resize (Shift = quarter steps)"
+                onPointerDown={(e) => beginGizmo(e, 'scale')} aria-hidden="true" />
+            ))}
+            <div className="gizmo-rot-stem" aria-hidden="true" />
+            <div className="gizmo-rot" data-handle="rotate" title="Drag to rotate (Shift = 15° steps)"
+              onPointerDown={(e) => beginGizmo(e, 'rotate')} aria-hidden="true" />
+          </div>
+        )}
+        {readout && <div className="stage-readout gizmo-readout">{readout}</div>}
+      </div>
+    );
   }
 
   if (tool === 'draw') {

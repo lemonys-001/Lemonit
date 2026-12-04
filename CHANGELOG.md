@@ -5,6 +5,34 @@ All notable changes to Lemonit are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Lemonit is free, open source
 (GPL-3.0-or-later), local-first, with no accounts, no watermark and no tracking.
 
+## [1.6.0] — 2026-11-29
+
+Direct manipulation on the preview canvas — edit by dragging, not by typing
+numbers into a panel. Everything here works in Beginner mode too.
+
+### Added
+- **Transform gizmo.** Select a layer and a box appears right on the frame:
+  drag the body to move, a corner to resize, the top handle to rotate. Shift
+  locks movement to one axis / snaps rotation to 15°; Alt opts out of centre
+  snapping. A live readout shows X/Y, scale or angle while you drag, and the
+  whole gesture is a single undo step.
+- **One-tap keyframes.** A diamond button in the preview (or `D`) keys position,
+  size, rotation and opacity at the playhead; tap again to remove them. Animated
+  properties dragged on the canvas update their key at the playhead instead of
+  fighting the animation.
+- **Auto-key mode.** Arm it with the toolbar toggle or `Shift+D` and every canvas
+  transform edit records a keyframe automatically. Persisted per device.
+- **Draggable timeline keyframes.** The keyframe diamonds on a clip are now live
+  buttons: click to jump the playhead to a key, drag to retime every property
+  keyed there (one undo step). `Alt+[` / `Alt+]` hop between keys.
+- New palette commands: keyframe transform, toggle auto-key, next/previous
+  keyframe. New `test:gizmo` suite (60 checks) wired into all CI workflows, plus
+  a browser acceptance probe for the gizmo.
+
+### Changed
+- Version bumped to **1.6.0** (web, lockfile and Android `versionCode 10600`).
+- Keyframe diamonds are grouped per unique time and reachable by keyboard.
+
 ## [1.5.0] — 2026-11-29
 
 A second feature-parity batch, plus the first GitHub Release since 1.2.1.
@@ -94,6 +122,7 @@ See the Git history and `ROADMAP.md` for the foundation: the WebGL compositor,
 timeline editing, on-device AI (captions, background removal, TTS, denoise), the
 photo editor, the export catalogue, and Android/desktop packaging.
 
+[1.6.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.6.0
 [1.5.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.5.0
 [1.4.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.4.0
 [1.3.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.3.0

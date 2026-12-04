@@ -6,7 +6,9 @@ import { formatTime, projectDuration } from '../lib/utils';
 import { IconPlay, IconPause, IconPrev, IconNext, IconFilm, IconFrame, IconRotate } from './Icons';
 import { GpuError } from './GpuError';
 import { StageOverlay } from './StageOverlay';
-import { IconCrop, IconMask, IconBrush, IconTarget } from './Icons';
+import { IconCrop, IconMask, IconBrush, IconTarget, IconKeyframe, IconAutoKey } from './Icons';
+import { toggleTransformKeyframe } from '../lib/transformActions';
+import { hasTransformKeyAt } from '../lib/keyframeNav';
 
 const GUIDE_ORDER = ['none', 'thirds', 'safe', 'both'] as const;
 const GUIDE_LABEL = { none: 'Guides off', thirds: 'Rule of thirds', safe: 'Title / action safe', both: 'Thirds + safe areas' } as const;
@@ -33,6 +35,11 @@ export function Preview() {
   const selection = useStore((s) => s.selection);
   const guides = useStore((s) => s.ui.guides);
   const loopPlayback = useStore((s) => s.ui.loopPlayback);
+  const autoKey = useStore((s) => s.ui.autoKey);
+  const selClip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selection[0]) ?? null;
+  const selLocal = selClip ? Math.max(0, Math.min(selClip.duration, time - selClip.start)) : 0;
+  const selInClip = !!selClip && time >= selClip.start && time <= selClip.start + selClip.duration;
+  const selKeyed = !!selClip && selInClip && hasTransformKeyAt(selClip, selLocal);
 
   const onCanvasClick = (e: React.MouseEvent) => {
     if (!pickMode) return;
@@ -223,6 +230,21 @@ export function Preview() {
               {t.icon}
             </button>
           ))}
+        </div>
+        <div className="stage-tools" role="group" aria-label="Keyframes">
+          <button className={`icon-btn kf-toggle${selKeyed ? ' active' : ''}`}
+            disabled={!selClip || !selInClip}
+            onClick={() => selClip && toggleTransformKeyframe(selClip.id)}
+            title={selKeyed ? 'Remove keyframe at the playhead (D)' : 'Keyframe position, size, rotation & opacity here (D)'}
+            aria-label={selKeyed ? 'Remove keyframe at playhead' : 'Add keyframe at playhead'} aria-pressed={selKeyed}>
+            <IconKeyframe />
+          </button>
+          <button className={`icon-btn${autoKey ? ' active' : ''}`}
+            onClick={() => setUI({ autoKey: !autoKey })}
+            title={autoKey ? 'Auto-key on: canvas edits record keyframes (Shift+D)' : 'Auto-key off: canvas edits change the whole clip (Shift+D)'}
+            aria-label="Auto-key mode" aria-pressed={autoKey}>
+            <IconAutoKey />
+          </button>
         </div>
         <div className="stage-tools" role="group" aria-label="Preview options">
           <button className={`icon-btn${guides !== 'none' ? ' active' : ''}`}
