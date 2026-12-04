@@ -145,23 +145,6 @@ jobs:
           `Lemonit-<version>-web.zip` is the static PWA — serve it from any HTTPS
           static host. Works in Chrome/Edge 113+, Safari 16.4+, Firefox 130+.
 
-          ### What's new in 1.2
-          - **Fixed the mobile preview**: the compositor shader used `half`, a
-            reserved GLSL ES word, which strict phone GPUs rejected — the app
-            reported "WebGL unavailable" even though WebGL worked. Shaders are
-            now linted for portability in CI.
-          - **Recovers from GPU resets**: a backgrounded tab no longer leaves the
-            preview black, and failures show the real reason plus a Retry button.
-          - **Linux install script** and new **.deb / .rpm / .AppImage / .tar.gz** builds.
-          - **Windows installers** and **macOS .dmg** disk images.
-
-          ### What's new in 1.1
-          - **Photo editor**: adjustments, RGB curves, crop/straighten, looks,
-            histogram Auto, AI background removal + auto-enhance, PNG/JPEG/WebP export.
-          - **Video AI**: Auto Color, smoothed object tracking with overlay followers.
-          - **Mobile**: touch-first photo layout and responsive video UI.
-          - **Android**: offline APK with in-app updates.
-
           ### WebAssembly modules
           Raw `.wasm` engines are attached for reuse:
           - `ffmpeg-core.wasm` (+ `ffmpeg-core.js` glue) — FFmpeg 6 decode/encode
@@ -170,6 +153,15 @@ jobs:
 
           Verify downloads with `SHA256SUMS.txt`.
           EOF
+          # Append this version's CHANGELOG section so every release ships its
+          # own up-to-date notes (no hardcoded "what's new" to go stale).
+          TAG="${{ steps.tag.outputs.name }}"
+          VER="${TAG#v}"
+          {
+            echo ""
+            echo "## What's new in $VER"
+            awk -v ver="$VER" '$0 ~ "^## \\[" ver "\\]" {grab=1; next} grab && /^## \[/ {exit} grab {print}' CHANGELOG.md
+          } >> RELEASE_BODY.md
 
       - name: Publish GitHub Release
         if: github.event_name != 'workflow_dispatch' || inputs.publish
