@@ -24,6 +24,7 @@ import { errorMessage } from './utils';
 import { addLibrarySound } from './sfxActions';
 import { SFX_LIBRARY } from './sfx';
 import { exportClipLut } from './grading';
+import { toggleTransformKeyframe, gotoKeyframe } from './transformActions';
 
 let installed = false;
 
@@ -80,6 +81,12 @@ export function installCommands(): void {
   add({ id: 'edit.detachAudio', title: 'Extract audio from selected clip', category: 'Edit', available: hasSelection, keywords: ['detach', 'separate'], run: () => { const id = s().selection[0]; if (id) detachAudio(id); } });
   add({ id: 'edit.soloTrack', title: 'Solo selected track', category: 'Edit', shortcut: 'Alt+S', available: hasSelection, run: () => soloSelectedTrack() });
   add({ id: 'edit.marker', title: 'Add marker at playhead', category: 'Edit', shortcut: 'Shift+M', run: () => addMarkerAtPlayhead() });
+
+  // ---- Keyframes ----
+  add({ id: 'kf.toggle', title: 'Keyframe transform at playhead', category: 'Keyframe', shortcut: 'D', keywords: ['diamond', 'animate', 'motion'], available: hasSelection, run: () => toggleTransformKeyframe() });
+  add({ id: 'kf.autoKey', title: 'Toggle auto-key mode', category: 'Keyframe', shortcut: 'Shift+D', keywords: ['record', 'animate'], run: () => s().setUI({ autoKey: !s().ui.autoKey }) });
+  add({ id: 'kf.next', title: 'Next keyframe', category: 'Keyframe', shortcut: 'Alt+]', available: hasSelection, run: () => gotoKeyframe(1) });
+  add({ id: 'kf.prev', title: 'Previous keyframe', category: 'Keyframe', shortcut: 'Alt+[', available: hasSelection, run: () => gotoKeyframe(-1) });
 
   // Speed presets go through the same action the inspector uses.
   for (const v of [0.25, 0.5, 1, 2, 4]) {

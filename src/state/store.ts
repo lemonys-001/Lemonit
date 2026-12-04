@@ -90,6 +90,8 @@ export interface UIState {
   guides: 'none' | 'thirds' | 'safe' | 'both';
   /** Loop preview playback at the end of the timeline. Persisted. */
   loopPlayback: boolean;
+  /** Auto-key: record transform edits as keyframes at the playhead. Persisted. */
+  autoKey: boolean;
   /** Force-open the What's New dialog (Settings → About). */
   showWhatsNew: boolean;
 }
@@ -171,6 +173,8 @@ interface Store {
   /** Change how a keyframe interpolates towards the next one. */
   setKeyframeEase: (clipId: string, prop: KeyframeProp, t: number, ease: Ease) => void;
   removeKeyframe: (clipId: string, prop: KeyframeProp, t: number) => void;
+  /** Retime every property's key at `fromT` to `toT` (timeline diamond drag). */
+  moveKeyframe: (clipId: string, fromT: number, toT: number, history?: boolean) => void;
   addTextClip: (style: Partial<ReturnType<typeof defaultText>>, at?: number) => string;
   /** Create (or reuse) a freehand-drawing clip at the playhead. */
   addDrawClip: (at?: number, duration?: number) => string;
@@ -263,6 +267,7 @@ export const useStore = create<Store>((set, get) => ({
     skillLevel: (localStorage.getItem('lemonit-skill') === 'beginner' ? 'beginner' : 'pro'),
     guides: 'none',
     loopPlayback: localStorage.getItem('lemonit-loop') === '1',
+    autoKey: localStorage.getItem('lemonit-autokey') === '1',
     showWhatsNew: false,
   },
   confirm: null,
@@ -608,6 +613,30 @@ export const useStore = create<Store>((set, get) => ({
     else delete found.clip.keyframes[prop];
   }),
 
+  moveKeyframe: (clipId, fromT, toT, history = true) => {
+    const apply = (p: Project) => {
+      const found = findClip(p, clipId);
+      if (!found) return;
+      const c = found.clip;
+      const t = clamp(toT, 0, c.duration);
+      for (const prop of Object.keys(c.keyframes) as KeyframeProp[]) {
+        const kfs = c.keyframes[prop];
+        if (!kfs?.length) continue;
+        const moving = kfs.find((k) => Math.abs(k.t - fromT) < 0.02);
+        if (!moving) continue;
+        // Drop any key already at the destination (the drag overwrites it),
+        // then retime and keep the list sorted.
+        const rest = kfs.filter((k) => k !== moving && Math.abs(k.t - t) >= 0.02);
+        moving.t = t;
+        rest.push(moving);
+        rest.sort((a, b) => a.t - b.t);
+        c.keyframes[prop] = rest;
+      }
+    };
+    if (history) get().commit(apply);
+    else get().update(apply);
+  },
+
   addTextClip: (style, at) => {
     const { project, time, addClip, addTrack } = get();
     let track = project.tracks.find((t) => t.kind === 'text');
@@ -765,6 +794,9 @@ export const useStore = create<Store>((set, get) => ({
     }
     if (patch.loopPlayback !== undefined) {
       try { localStorage.setItem('lemonit-loop', patch.loopPlayback ? '1' : '0'); } catch { /* private mode */ }
+    }
+    if (patch.autoKey !== undefined) {
+      try { localStorage.setItem('lemonit-autokey', patch.autoKey ? '1' : '0'); } catch { /* private mode */ }
     }
     set({ ui: { ...get().ui, ...patch } });
   },

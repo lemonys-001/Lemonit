@@ -380,8 +380,10 @@ button { cursor: pointer; }
 
 /* Keyframe diamonds stay out of the way until the clip is hovered or selected,
    so a row of clips reads as clean labels rather than a scatter of markers. */
-.clip .kf-diamond { position: absolute; bottom: 3px; width: 6px; height: 6px; background: var(--accent-strong); transform: rotate(45deg); z-index: 6; border-radius: 1px; opacity: 0; transition: opacity 0.12s var(--ease); box-shadow: 0 0 0 1px rgba(0,0,0,0.35); pointer-events: none; }
-.clip:hover .kf-diamond, .clip.selected .kf-diamond { opacity: 1; }
+.clip .kf-diamond { position: absolute; bottom: 0; width: 16px; height: 16px; margin-left: -5px; padding: 0; border: 0; background: none; z-index: 6; opacity: 0; transition: opacity 0.12s var(--ease); pointer-events: none; cursor: ew-resize; display: flex; align-items: center; justify-content: center; }
+.clip .kf-diamond::before { content: ''; width: 6px; height: 6px; background: var(--accent-strong); transform: rotate(45deg); border-radius: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,0.35); }
+.clip:hover .kf-diamond, .clip.selected .kf-diamond { opacity: 1; pointer-events: auto; }
+.clip .kf-diamond:focus-visible { opacity: 1; pointer-events: auto; outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--playhead); z-index: 15; pointer-events: none; box-shadow: 0 0 6px rgba(0,0,0,0.5); }
 .playhead::before { content: ''; position: absolute; top: 0; left: -6px; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 10px solid var(--playhead); filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4)); }
@@ -812,6 +814,30 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surfa
 .stage-handle.h-ne, .stage-handle.h-sw { cursor: nesw-resize; }
 .stage-handle.h-n::before, .stage-handle.h-s::before { width: 18px; height: 7px; }
 .stage-handle.h-e::before, .stage-handle.h-w::before { width: 7px; height: 18px; }
+
+/* Direct-manipulation gizmo: the selected layer's transform box on the frame.
+   Drag the body to move, a corner to resize, the top handle to rotate. */
+.gizmo-box {
+  position: absolute; border: 1.5px solid var(--accent); box-sizing: border-box;
+  cursor: move; box-shadow: 0 0 0 1px rgba(0,0,0,0.45); touch-action: none;
+}
+.gizmo-box .gizmo-handle.h-nw, .gizmo-box .gizmo-handle.h-se { cursor: nwse-resize; }
+.gizmo-box .gizmo-handle.h-ne, .gizmo-box .gizmo-handle.h-sw { cursor: nesw-resize; }
+.gizmo-rot-stem {
+  position: absolute; left: 50%; top: -30px; width: 2px; height: 30px;
+  background: var(--accent); transform: translateX(-50%); pointer-events: none;
+}
+.gizmo-rot {
+  position: absolute; left: 50%; top: -30px; width: 24px; height: 24px;
+  margin-left: -12px; margin-top: -12px; border-radius: 50%;
+  background: var(--accent); border: 1px solid var(--accent-ink);
+  cursor: grab; display: flex; align-items: center; justify-content: center;
+}
+.gizmo-rot::before {
+  content: ''; width: 9px; height: 9px; border: 2px solid var(--accent-ink);
+  border-radius: 50%; border-top-color: transparent;
+}
+.gizmo-readout { border-color: var(--accent); }
 
 .stage-readout {
   position: absolute; top: var(--sp-2); right: var(--sp-2); pointer-events: none;
@@ -1292,6 +1318,10 @@ html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
   .stage-handle::before { width: 14px; height: 14px; }
   .stage-handle.h-n::before, .stage-handle.h-s::before { width: 22px; height: 8px; }
   .stage-handle.h-e::before, .stage-handle.h-w::before { width: 8px; height: 22px; }
+  .gizmo-rot { width: var(--tap); height: var(--tap); margin-left: -22px; margin-top: -22px; }
+  /* Keyframe diamonds stay smaller than a full tap target so dense keys on a
+     short clip remain individually grabbable; 28px is a workable finger size. */
+  .clip .kf-diamond { width: 28px; height: 28px; margin-left: -14px; }
   .brush-swatch { width: var(--tap); height: var(--tap); }
   .layer-tools .icon-btn.sm { width: var(--tap); height: var(--tap); }
   .layer-tools .icon-btn.sm svg { width: 18px; height: 18px; }

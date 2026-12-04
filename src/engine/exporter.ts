@@ -25,7 +25,7 @@ import { buildProvenance, provenanceLine } from '../lib/aiLabel';
 // Canonical app version: the Vite define in the browser bundle, with a literal
 // fallback for Node test bundles (where the define is absent). Keep the fallback
 // in sync with package.json on release.
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.0';
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.0';
 
 /** WebCodecs codec strings per container choice. */
 export function webCodecsCodec(format: ExportFormatId): { container: 'mp4' | 'webm'; codec: string; muxer: 'avc' | 'V_VP8' | 'V_VP9' | 'V_AV1' } {
