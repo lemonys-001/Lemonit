@@ -22,7 +22,7 @@ const PERSPECTIVE_PRESETS: { label: string; patch: Partial<PerspectiveSettings> 
   { label: 'Skew', patch: { tiltX: 0, tiltY: 0, pin: { tl: [0.12, -0.06], tr: [0.12, 0.06], br: [-0.12, 0.06], bl: [-0.12, -0.06] } } },
 ];
 import { clamp, formatTime } from '../lib/utils';
-import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field } from './ui';
+import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field, Select } from './ui';
 import { CROP_RATIOS, clampCrop } from '../lib/geometry';
 import { MOTION_PRESETS, motionKeyframes } from '../lib/motion';
 import { applyCropAspect } from './StageOverlay';
@@ -143,9 +143,9 @@ export function Inspector() {
               <textarea className="input" value={clip.text.content} rows={2} onChange={(e) => update({ text: { ...clip.text!, content: e.target.value }, name: e.target.value.slice(0, 24) })} />
             </Field>
             <InspRow label="Font">
-              <select className="input" value={clip.text.font} onChange={(e) => update({ text: { ...clip.text!, font: e.target.value } })}>
+              <Select value={clip.text.font} onChange={(v) => update({ text: { ...clip.text!, font: v } })}>
                 {fontChoices().map((f) => <option key={f.family} value={f.family}>{f.family}{f.imported ? ' (imported)' : ''}</option>)}
-              </select>
+              </Select>
             </InspRow>
             <InspRow label="Size"><Slider value={clip.text.size} min={0.02} max={0.3} onChange={(v) => update({ text: { ...clip.text!, size: v } }, false)} format={(v) => `${Math.round(v * 100)}`} /></InspRow>
             <InspRow label="Weight">
@@ -201,9 +201,9 @@ export function Inspector() {
           <InspRow label="Opacity"><Slider value={clip.opacity} min={0} max={1} onChange={(v) => update({ opacity: v }, false)} format={(v) => `${Math.round(v * 100)}%`} /></InspRow>
           <InspRow label="Flip"><Toggle on={clip.flipH} onChange={(v) => update({ flipH: v })} label="Flip H" /><Toggle on={clip.flipV} onChange={(v) => update({ flipV: v })} label="Flip V" /></InspRow>
           <InspRow label="Blend">
-            <select className="input" value={clip.blend} onChange={(e) => update({ blend: e.target.value as Clip['blend'] })}>
+            <Select value={clip.blend} onChange={(v) => update({ blend: v as Clip['blend'] })}>
               {['normal', 'screen', 'multiply', 'overlay', 'add', 'darken', 'lighten'].map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            </Select>
           </InspRow>
           {!clip.text && !clip.draw && (
             <>
@@ -214,13 +214,12 @@ export function Inspector() {
                 <IconCrop /> {stageTool === 'crop' ? 'Done cropping' : 'Drag the crop box on the preview'}
               </button>
               <InspRow label="Ratio">
-                <select className="input" value={cropAspect} onChange={(e) => {
-                  const id = e.target.value;
+                <Select value={cropAspect} onChange={(id) => {
                   setUI({ cropAspect: id });
                   update({ crop: applyCropAspect(clip, id, asset?.width || 1920, asset?.height || 1080) });
                 }}>
                   {CROP_RATIOS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-                </select>
+                </Select>
               </InspRow>
               <InspRow label="Crop L"><Slider value={clip.crop.l} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, l: v }) }, false)} /></InspRow>
               <InspRow label="Crop R"><Slider value={clip.crop.r} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, r: v }) }, false)} /></InspRow>

@@ -77,10 +77,14 @@ export function Select({ value, onChange, children, className = 'input' }: {
 }
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }) {
+  // A switch with no accessible name announces as just "switch". Fall back to
+  // the surrounding InspRow label, which is what the user sees next to it.
+  const ctx = useContext(ControlLabel);
+  const name = label ?? ctx?.name;
   return (
     <button
       type="button" className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)}
-      role="switch" aria-checked={on} aria-label={label} title={label}
+      role="switch" aria-checked={on} aria-label={name} title={name}
     />
   );
 }

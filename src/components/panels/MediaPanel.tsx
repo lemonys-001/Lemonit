@@ -246,13 +246,16 @@ export function MediaPanel() {
         ) : (
           <div className="media-grid">
             {list.map((a) => (
+              /* A media card holds a real options button, so it cannot claim
+                 role="button" (axe: nested-interactive). It is a group that
+                 stays clickable, focusable and keyboard-activatable. */
               <div
                 key={a.id}
                 className="media-card"
                 draggable
-                role="button"
+                role="group"
                 tabIndex={0}
-                aria-label={`Add ${a.name} to the timeline`}
+                aria-label={`${a.name}. Press Enter to add it to the timeline, or use the options button.`}
                 onDragStart={(e) => e.dataTransfer.setData('application/x-lemonit-asset', a.id)}
                 onClick={() => addAssetToTimeline(a)}
                 onKeyDown={(e) => {

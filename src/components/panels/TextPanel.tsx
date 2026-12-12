@@ -13,10 +13,10 @@ import { PresetBar } from '../PresetBar';
 const PRESETS: { label: string; preview: string; style: Partial<TextStyle> }[] = [
   { label: 'Title', preview: 'Big Bold Title', style: { size: 0.13, weight: 800, color: '#ffffff', shadow: true, animation: 'pop' } },
   { label: 'Subtitle', preview: 'Clean subtitle', style: { size: 0.06, weight: 500, color: '#ffffff', bg: 'rgba(0,0,0,0.55)', shadow: false, animation: 'fade' } },
-  { label: 'Caption', preview: 'Auto-style caption', style: { size: 0.055, weight: 700, color: '#ffe23d', stroke: '#000000', strokeWidth: 0.08, animation: 'rise' } },
-  { label: 'Glow', preview: 'Glow', style: { size: 0.1, weight: 800, color: '#f5d90a', stroke: '#3a2a00', strokeWidth: 0.04, shadow: true, animation: 'pop' } },
+  { label: 'Caption', preview: 'Auto-style caption', style: { size: 0.055, weight: 700, color: '#ffe23d', stroke: '#a08400', strokeWidth: 0.08, animation: 'rise' } },
+  { label: 'Glow', preview: 'Glow', style: { size: 0.1, weight: 800, color: '#f5d90a', stroke: '#c4a600', strokeWidth: 0.04, shadow: true, animation: 'pop' } },
   { label: 'Typewriter', preview: 'typed out…', style: { size: 0.06, weight: 500, color: '#ffffff', font: 'Courier New', animation: 'typewriter', animDur: 0.4 } },
-  { label: 'Lower third', preview: 'NAME · ROLE', style: { size: 0.05, weight: 700, color: '#ffffff', bg: 'rgba(245,217,10,0.9)', align: 'left', animation: 'slide' } },
+  { label: 'Lower third', preview: 'NAME · ROLE', style: { size: 0.05, weight: 700, color: '#141519', bg: 'rgba(245,217,10,0.92)', align: 'left', animation: 'slide' } },
 ];
 
 export function TextPanel() {
