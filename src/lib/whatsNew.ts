@@ -7,6 +7,17 @@
 export interface WhatsNewEntry { title: string; items: { heading: string; body: string }[] }
 
 export const WHATS_NEW: Record<string, WhatsNewEntry> = {
+  '1.7.0': {
+    title: 'What’s new in Lemonit 1.7.0',
+    items: [
+      { heading: 'Stills export properly', body: 'A photo on the timeline used to fail every FFmpeg export with “file not found”. Mixed photo + video projects now export correctly.' },
+      { heading: 'Honest WebCodecs audio', body: 'If your browser cannot encode AAC, the export panel says so and switches to FFmpeg so your sound is kept — no more silent “successes”.' },
+      { heading: 'Every shortcut is rebindable', body: 'Keyframes, auto-key, stepping, zoom and more now appear in Settings → Shortcuts, and Settings has a proper button in the toolbar.' },
+      { heading: 'Missing media tells you', body: 'Select a clip whose file is gone and the inspector offers to re-link it — which fixes every clip using that file at once.' },
+      { heading: 'Named markers', body: 'Markers can have a name and a colour, with a list in the Layers panel to jump, rename, recolour or remove them.' },
+      { heading: 'Roomier phone timeline', body: 'Tracks are roughly half as tall on a phone, so a four-track project fits without constant scrolling.' },
+    ],
+  },
   '1.6.0': {
     title: 'What’s new in Lemonit 1.6.0',
     items: [

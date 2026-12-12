@@ -4,7 +4,9 @@
 Chromium (1440×900 and 390×844), real clicks and drags, plus source reading. Every
 finding below was reproduced; none is inferred from the code alone.
 
-> Status: **Phase 0 complete — awaiting approval of the ranked plan before any code changes.**
+> Status: **all six findings fixed and released as 1.7.0** (see the table). Each fix
+> has a regression test or a browser probe; the two Phase-3 additions (per-clip
+> re-link, named markers) also shipped.
 
 Baseline health is good: `tsc -b` clean, 23/23 node suites green, no console errors on
 a normal session, no horizontal overflow at 390×844, autosave survives reload.
@@ -16,7 +18,7 @@ a normal session, no horizontal overflow at 390×844, autosave survives reload.
 Severity: **S1** data loss / broken core promise · **S2** feature broken in normal use
 · **S3** truthful-but-rough UI · **S4** nit.
 
-| # | Screen / control | Expected | Actual | Sev | Fix |
+| # | Screen / control | Expected | Actual | Sev | Status |
 |---|---|---|---|---|---|
 | 1 | Export → MP4 (Auto engine) with a **still image** on the timeline | An MP4 whose still is visible | Toast: *"Export failed: FFmpeg encode failed (code 1)"*; log ends `media_asset_*.png: No such file or directory`. Reproduced from a fresh profile with one imported PNG. | **S1** | Write every input with `assetId` into the wasm FS, whatever its `kind` (`'image'` today, `'media'` only before). Add a unit test that asserts *all* asset-bearing inputs are writable, not just the ones the graph test fabricates. |
 | 2 | Export panel → engine chip (MP4) | Matches what the export will do | Says **"WebCodecs unavailable — using FFmpeg.wasm"**; the export in the same panel reports **"via WebCodecs (GPU)"**. The chip checks a *combined* A+V probe (`webCodecsSupport`), while the MP4 path silently exports **video-only** when AAC is missing — the engine label then claims GPU success on a silent file. | **S2** | Split the probe into video/audio capability. Audio unavailable ⇒ say so on the panel ("MP4 will be silent — this browser has no AAC encoder; use FFmpeg for sound") and offer the FFmpeg engine, instead of an unqualified success. |
@@ -60,3 +62,19 @@ Probes live in `tmp-test/` (git-ignored): `audit-ui.mjs`, `audit-dead-controls.m
 `audit-controls2.mjs`, `audit-persistence.mjs`, `audit-mobile.mjs`,
 `audit-export-matrix.mjs`, `audit-export2.mjs`, `audit-wc-webm.mjs`,
 `repro-graph.mjs`. Screenshots: `audit-*.png`.
+
+---
+
+## Outcome (1.7.0)
+
+| # | Fix | Proof |
+|---|---|---|
+| 1 | Every asset-bearing graph input is written (stills, still overlays, LUTs) via `inputsToWrite()` | `test:export` (13) + browser: the exact repro now reports *"Exported Untitled project.mp4 (230.1 KB) via FFmpeg.wasm"* |
+| 2 | WebCodecs video/audio capability split; Auto keeps audio by using FFmpeg; explicit WebCodecs labelled `· silent` with a one-click switch | `test:export` + browser with a synthesised VP8+Opus clip: toast *"…avc1.42003e · silent"*, panel warning shown |
+| 3 | All documented shortcuts are registry entries; groups render from the registry | `test:shortcuts` (17) + browser: rebind Keyframe→F9, press F9, keyframe lands |
+| 4 | Esc documented once | `test:shortcuts` duplicate check |
+| 5 | Phone tracks 184px → ~113px; shape-card buttons 32px → 44px | 390×844 probe: no overflow, zero controls under 44px |
+| 6 | Desktop Settings button + Escape/focus behaviour; per-clip Re-link; named/coloured markers with migration | browser probes `verify-settings-entry`, `verify-relink`, `verify-markers`; `test:markers` (33) |
+
+Deliberately deferred: nested sequences / multicam (schema churn against old
+`.lemonit` files), 3D text, signed builds — see the ranked plan above.

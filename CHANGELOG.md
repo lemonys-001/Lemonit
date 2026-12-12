@@ -5,6 +5,62 @@ All notable changes to Lemonit are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Lemonit is free, open source
 (GPL-3.0-or-later), local-first, with no accounts, no watermark and no tracking.
 
+## [1.7.0] — 2026-12-12
+
+A correctness pass driven by a live audit of 1.6.0 (`docs/audit.md`): the two
+ways an export could quietly disappoint, the keyboard surface that was wider
+than the settings for it, and two long-standing workflow gaps.
+
+### Fixed
+- **Still images broke every FFmpeg export.** Stills are tagged `kind: 'image'`
+  by the graph builder while the exporter copied only `kind === 'media'`, so a
+  photo on the timeline never reached the wasm filesystem:
+  `media_….png: No such file or directory` → "Export failed: FFmpeg encode
+  failed (code 1)". Every asset-bearing input is now written, and `test:export`
+  pins the invariant (stills, still overlays, LUTs).
+- **The export panel contradicted itself about WebCodecs.** The engine chip
+  probed video *and* audio together, so a browser without an AAC encoder read
+  "WebCodecs unavailable" while the export in the same panel ran the WebCodecs
+  path, produced a **silent** MP4 and reported plain GPU success. Capability is
+  now split: Auto keeps your sound by choosing FFmpeg, and an explicit
+  WebCodecs export is labelled `· silent` with the reason and a one-click
+  "Switch to FFmpeg and re-export".
+- **The shortcuts help sheet listed `Esc` twice**, a React duplicate-key
+  warning on every open. One row now.
+- **Settings could not be reached with a pointer on desktop** — the gear only
+  existed inside the mobile More sheet. `Ctrl+,` worked; the toolbar now has a
+  Settings button too. Settings also ignored Escape and dropped focus on close;
+  it uses the shared dialog behaviour now (Escape closes, Tab is trapped, focus
+  returns to the opener).
+- **Scripted escape from the old marker shape** — see the marker migration.
+
+### Added
+- **Every documented shortcut is rebindable.** Settings→Shortcuts rendered 32
+  actions while the help sheet advertised many more (D, Shift+D, Alt+[/],
+  arrows, zoom, G, F, Q/W, Alt+S, Ctrl+Shift+V…). They are registry entries now
+  (`native: true` marks combos the built-in handler owns, and only those
+  defaults are swallowed when an action moves), the missing commands exist, and
+  the list renders its groups from the registry so it cannot drift again.
+  `test:shortcuts` enforces registry ↔ command ↔ help-sheet parity.
+- **Per-clip “Re-link file…”** in the inspector when a clip's media is gone —
+  it says which file and that re-linking fixes every clip using it, then writes
+  the blob back under the same asset id. Previously this lived only in
+  Settings→Data and the timeline just showed black frames.
+- **Named, coloured markers** with a list in the Layers panel: jump, inline
+  rename, six colour swatches, remove. Ruler flags and scrubber ticks take the
+  colour; labels and tooltips take the name. Old projects keep loading:
+  `migrateMarkers()` lifts legacy `number[]` on every load path (IndexedDB,
+  `.lemonit`, interchange) and is idempotent — the file version stays 1.
+
+### Changed
+- **Phone timeline density.** A track cost 184px (44px name row + 2×2 grid of
+  44px buttons + 104px lane) so barely two tracks fit at 390×844. The name is a
+  label, not a target, so it shares one text line; the four buttons keep the
+  full 44px floor; lanes return to desktop heights. Tracks are ~113px — three
+  where two used to fit. The home screen's four shape-card "Import media"
+  buttons (the only 32px controls in the app) now meet the 44px floor.
+- Version bumped to **1.7.0** (web, lockfile, Android `versionCode 10700`).
+
 ## [1.6.0] — 2026-11-29
 
 Direct manipulation on the preview canvas — edit by dragging, not by typing
@@ -122,6 +178,7 @@ See the Git history and `ROADMAP.md` for the foundation: the WebGL compositor,
 timeline editing, on-device AI (captions, background removal, TTS, denoise), the
 photo editor, the export catalogue, and Android/desktop packaging.
 
+[1.7.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.7.0
 [1.6.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.6.0
 [1.5.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.5.0
 [1.4.0]: https://github.com/lemonys-001/Lemonit/releases/tag/v1.4.0
