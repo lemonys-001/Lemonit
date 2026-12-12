@@ -52,7 +52,11 @@ jobs:
 
       - name: Test
         run: |
+<<<<<<< HEAD
           node scripts/ci-test.mjs store gizmo export shortcuts markers media-probe editing create grade sync local queue formats safety licenses plugins polish features serve photo graphs update native gpu a11y acceptance installers installsh
+=======
+          node scripts/ci-test.mjs store gizmo export shortcuts markers media-probe editing create grade sync local queue formats safety licenses plugins polish features serve photo graphs update native gpu a11y installers installsh
+>>>>>>> origin/main
 
       # Pages must be enabled once in repo Settings → Pages → Source: GitHub
       # Actions (the Actions token cannot create the site itself). After that,
