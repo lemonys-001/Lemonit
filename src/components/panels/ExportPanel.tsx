@@ -1,8 +1,8 @@
 /** Export tab: format / resolution / fps / bitrate / presets / engine. */
 import { exportAdvisories } from '../../lib/advisories';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../state/store';
-import { exportProject, computeExportDims, webCodecsSupport, APP_VERSION } from '../../engine/exporter';
+import { exportProject, computeExportDims, webCodecsCaps, APP_VERSION, type WebCodecsCaps } from '../../engine/exporter';
 import { RESOLUTIONS, ASPECT_PRESETS } from '../../lib/defaults';
 import { downloadBlob, projectDuration, formatBytes, errorMessage } from '../../lib/utils';
 import { EXPORT_FORMATS, exportFormat, exportKind, FFMPEG_BUILD } from '../../lib/formats';
@@ -24,8 +24,8 @@ export function ExportPanel() {
   const advisories = exportAdvisories(project);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState({ phase: '', p: 0 });
-  const [wcSupport, setWcSupport] = useState<boolean | null>(null);
-  const [lastResult, setLastResult] = useState<{ blob: Blob; filename: string; engine: string } | null>(null);
+  const [wcCaps, setWcCaps] = useState<WebCodecsCaps | null>(null);
+  const [lastResult, setLastResult] = useState<{ blob: Blob; filename: string; engine: string; warning?: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const dims = computeExportDims(project, settings);
@@ -33,9 +33,14 @@ export function ExportPanel() {
 
   useEffect(() => {
     if (['mp4', 'webm', 'webm-vp9', 'mp4-av1'].includes(settings.format)) {
-      void webCodecsSupport(settings.format, dims.width, dims.height, settings.bitrateMbps * 1e6, settings.fps).then(setWcSupport);
-    } else setWcSupport(null);
+      void webCodecsCaps(settings.format, dims.width, dims.height, settings.bitrateMbps * 1e6, settings.fps).then(setWcCaps);
+    } else setWcCaps(null);
   }, [settings.format, settings.fps, settings.bitrateMbps, dims.width, dims.height]);
+
+  // Does the timeline actually carry sound? A silent project needs no audio
+  // encoder, and a browser without one must not be called "unavailable".
+  const hasAudio = useMemo(() => project.tracks.some((t) => !t.muted && t.kind !== 'text'
+    && t.clips.some((c) => c.assetId && assets[c.assetId]?.hasAudio)), [project.tracks, assets]);
 
   const range = (() => {
     if (settings.range === 'selection' && selection.length) {
@@ -186,7 +191,13 @@ export function ExportPanel() {
           />
           <div className="small faint" style={{ marginTop: 6 }}>
             <IconChip style={{ width: 12, height: 12, verticalAlign: -2 }} />{' '}
-            {wcSupport === null ? 'Checking WebCodecs…' : wcSupport ? 'WebCodecs GPU acceleration available' : 'WebCodecs unavailable — using FFmpeg.wasm'}
+            {wcCaps === null ? 'Checking WebCodecs…'
+              : !wcCaps.video ? 'WebCodecs unavailable — using FFmpeg.wasm'
+              : !wcCaps.audio
+                ? (hasAudio
+                  ? 'WebCodecs can encode video only here — Auto uses FFmpeg so your sound is kept.'
+                  : 'WebCodecs GPU acceleration available (this project has no audio to encode).')
+                : 'WebCodecs GPU acceleration available'}
           </div>
         </div>
       )}
@@ -230,9 +241,21 @@ export function ExportPanel() {
       )}
 
       {lastResult && !exporting && (
-        <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => downloadBlob(lastResult.blob, lastResult.filename)}>
-          <IconDownload style={{ width: 15, height: 15 }} /> Download again · {formatBytes(lastResult.blob.size)}
-        </button>
+        <>
+          {lastResult.warning && (
+            <div className="warn-box small" role="status" style={{ marginTop: 8 }}>
+              {lastResult.warning}
+              {settings.engine !== 'ffmpeg' && (
+                <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => setSettings({ engine: 'ffmpeg' })}>
+                  Switch to FFmpeg and re-export
+                </button>
+              )}
+            </div>
+          )}
+          <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => downloadBlob(lastResult.blob, lastResult.filename)}>
+            <IconDownload style={{ width: 15, height: 15 }} /> Download again · {formatBytes(lastResult.blob.size)}
+          </button>
+        </>
       )}
       <details className="panel-section">
         <summary className="panel-label">Hand off to another editor</summary>
