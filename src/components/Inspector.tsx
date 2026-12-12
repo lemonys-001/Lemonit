@@ -338,7 +338,7 @@ export function Inspector() {
         {pro && <KeyframeSection clip={clip} audioOnly={!!isAudioOnly} />}
         {!pro && (
           <p className="small faint" style={{ margin: 'var(--sp-3) 0' }}>
-            Switch to <b>Pro</b> in the top bar for perspective, masks, chroma key and keyframes.
+            Switch to <b>Advanced</b> in the top bar for perspective, masks, chroma key and keyframes.
           </p>
         )}
       </div>

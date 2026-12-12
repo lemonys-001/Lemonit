@@ -107,7 +107,8 @@ export function Projects() {
             <div className="m-info">
               <div className="m-name">{p.project.name} {p.id === project.id && <span className="badge-pill">current</span>}</div>
               <div className="m-desc">
-                {clipCount(p.project)} clips · {p.assets.length} media · saved {new Date(p.savedAt).toLocaleString()}
+                {clipCount(p.project)} clip{clipCount(p.project) === 1 ? '' : 's'} ·{' '}
+                {p.assets.length} media file{p.assets.length === 1 ? '' : 's'} · saved {new Date(p.savedAt).toLocaleString()}
               </div>
             </div>
             <div className="m-actions">

@@ -77,10 +77,19 @@ export function ModelManager() {
             {busy === m.id && <ProgressBar value={progress} />}
           </div>
           <div className="m-actions">
-            <button className="btn sm" disabled={busy !== null} onClick={() => void download(m.id, m.kind)}>
-              <IconDownload style={{ width: 14, height: 14 }} /> {ready[m.id] ? 'Reload' : 'Download'}
-            </button>
-            <button className="icon-btn" disabled={busy !== null} onClick={() => void remove(m.id)} title="Delete from cache"><IconTrash /></button>
+            {/* RNNoise ships inside the app bundle. Offering "Download" for it
+                contradicted the description right above and implied a network
+                fetch that never happens; unbundled models still download. */}
+            {m.kind === 'denoise' ? (
+              <span className="badge-pill"><IconCheck style={{ width: 12, height: 12, verticalAlign: -2 }} /> Built in</span>
+            ) : (
+              <>
+                <button className="btn sm" disabled={busy !== null} onClick={() => void download(m.id, m.kind)}>
+                  <IconDownload style={{ width: 14, height: 14 }} /> {ready[m.id] ? 'Reload' : 'Download'}
+                </button>
+                <button className="icon-btn" disabled={busy !== null} onClick={() => void remove(m.id)} title="Delete from cache"><IconTrash /></button>
+              </>
+            )}
           </div>
         </div>
       ))}

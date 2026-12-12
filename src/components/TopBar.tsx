@@ -88,10 +88,13 @@ export function TopBar() {
       <div className="spacer" />
       {mode === 'video' && (
         <div className="skill-switch hide-mobile" role="group" aria-label="Editor complexity">
+          {/* "Beginner / Pro" read like a paid tier. They are a density
+              choice — which controls are visible — so say that instead. Both
+              are free; nothing is gated. */}
           <button className={skillLevel === 'beginner' ? 'active' : ''} onClick={() => setUI({ skillLevel: 'beginner' })}
-            aria-pressed={skillLevel === 'beginner'} title="Beginner — a calm, focused set of controls">Beginner</button>
+            aria-pressed={skillLevel === 'beginner'} title="Simple — the everyday controls. Free, like every other feature.">Simple</button>
           <button className={skillLevel === 'pro' ? 'active' : ''} onClick={() => setUI({ skillLevel: 'pro' })}
-            aria-pressed={skillLevel === 'pro'} title="Pro — every advanced control">Pro</button>
+            aria-pressed={skillLevel === 'pro'} title="Advanced — shows perspective, masks, chroma key and keyframes. Free, not a paid tier.">Advanced</button>
         </div>
       )}
       <div className="group">

@@ -7,6 +7,20 @@
 export interface WhatsNewEntry { title: string; items: { heading: string; body: string }[] }
 
 export const WHATS_NEW: Record<string, WhatsNewEntry> = {
+  '1.7.1': {
+    title: 'What’s new in Lemonit 1.7.1',
+    items: [
+      { heading: 'Tab works again', body: 'A closed Settings panel was swallowing every Tab press. Keyboard navigation now moves focus through the whole app, dialogs keep it inside, and Escape puts it back where you were.' },
+      { heading: 'Confirmations you can see', body: '“Start a new project?” used to open *underneath* the Projects list. It now paints on top and lands on Cancel, so a destructive action is never a guessing game.' },
+      { heading: 'No more false “Recover your last session?”', body: 'A normal reload is no longer treated as a crash. The offer appears only when the app really closed unexpectedly — and it still restores your autosave then.' },
+      { heading: 'Settings is a real dialog', body: 'It opened as a small box in the bottom-left corner because of a one-word styling typo. It is centred, scrollable and fits your phone again.' },
+      { heading: 'Audio controls for audio', body: 'A WAV clip no longer offers Crop, Perspective, Ken Burns or Blend. You get Volume, fades, EQ, cleanup and speed, which are the ones that do something.' },
+      { heading: 'The export button is on screen', body: 'It sat just below the fold on a laptop. It is now pinned to the bottom of the panel, with the safe-area padding a phone needs.' },
+      { heading: 'Your videos have sound again', body: 'Every imported video used to claim it had no audio track — hiding the Audio section and warning that the export was silent. The importer now reads the container and tells the truth.' },
+      { heading: 'Every slider has a name', body: 'Around fifty sliders and selects announced themselves as just “slider”. Screen readers now hear the same label you see.' },
+      { heading: 'Simple / Advanced', body: 'The Beginner / Pro switch looked like a paid tier. It is renamed, and both modes remain free — it only changes how many controls are visible.' },
+    ],
+  },
   '1.7.0': {
     title: 'What’s new in Lemonit 1.7.0',
     items: [
