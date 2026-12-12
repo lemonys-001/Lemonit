@@ -52,6 +52,33 @@ than the settings for it, and two long-standing workflow gaps.
   `migrateMarkers()` lifts legacy `number[]` on every load path (IndexedDB,
   `.lemonit`, interchange) and is idempotent — the file version stays 1.
 
+### Fixed — found by dogfooding
+A real 26-second 1080p film (three shots, a photo, a title, a caption, a
+crossfade, a look and a music bed) could not be exported at all. Four defects
+sat behind one another; each now has a regression test. Full account in
+`docs/dogfood.md`.
+
+- **Recordings imported as 00:00.** A MediaRecorder WebM has no duration in its
+  header, so `video.duration` is `Infinity`; it was coerced to `0` and the clip
+  was placed at 0.2 s. Lemonit's own “Record screen or camera” produces exactly
+  that shape, so the feature broke itself. The real duration is recovered by
+  seeking past the end, for video, audio and converted files.
+- **Silent video was treated as having audio**, so the FFmpeg audio graph
+  referenced a stream that does not exist (*“matches no streams”*) and the
+  export failed outright. Audio presence is now measured from the file.
+- **The audio mixdown could disappear**: `mix.wav` was never written because it
+  has no asset id, giving *“mix.wav: No such file or directory”*. The mixdown
+  may also fail softly and fall back to FFmpeg's own mixing.
+- **A long timeline exhausted the 32-bit wasm heap.** One concat per clip built
+  a chain of eleven nested filters; it now emits a single `concat=n=N`,
+  normalises crossfade inputs, bounds the x264 lookahead and renders bakes at
+  960px in 8-bit.
+- **Export errors hid the reason.** The panel kept only the first line of the
+  FFmpeg error; it now shows the explanatory line beside the summary.
+- **Phone tracks were still cramped.** The earlier pass shortened the lanes but
+  left the track head stacked at 118px. It is one 44px row now: a track is
+  57–65px instead of 119px, so four tracks fit at 390×844 where two did.
+
 ### Changed
 - **Phone timeline density.** A track cost 184px (44px name row + 2×2 grid of
   44px buttons + 104px lane) so barely two tracks fit at 390×844. The name is a

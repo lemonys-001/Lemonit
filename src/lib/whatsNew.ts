@@ -15,7 +15,9 @@ export const WHATS_NEW: Record<string, WhatsNewEntry> = {
       { heading: 'Every shortcut is rebindable', body: 'Keyframes, auto-key, stepping, zoom and more now appear in Settings → Shortcuts, and Settings has a proper button in the toolbar.' },
       { heading: 'Missing media tells you', body: 'Select a clip whose file is gone and the inspector offers to re-link it — which fixes every clip using that file at once.' },
       { heading: 'Named markers', body: 'Markers can have a name and a colour, with a list in the Layers panel to jump, rename, recolour or remove them.' },
-      { heading: 'Roomier phone timeline', body: 'Tracks are roughly half as tall on a phone, so a four-track project fits without constant scrolling.' },
+      { heading: 'Roomier phone timeline', body: 'A track is one 44px header row plus its lane — about half its old height — so all four tracks fit on screen instead of two.' },
+      { heading: 'Recordings have a length', body: 'Screen and camera recordings, and any WebM from a browser recorder, used to import as a 0.2-second clip. They now read their real duration.' },
+      { heading: 'Long films export again', body: 'A 26-second, twelve-shot 1080p film used to fail with “Out of memory” or “matches no streams”. The filter graph is built to fit the encoder, and export errors now tell you the actual reason instead of just a code.' },
     ],
   },
   '1.6.0': {
