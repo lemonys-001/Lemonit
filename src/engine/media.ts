@@ -54,7 +54,77 @@ function kindOfFile(file: File): AssetKind | null {
   return null;
 }
 
+/**
+ * Find the real duration of a media element whose container omits it.
+ *
+ * A WebM written by MediaRecorder — Chrome's recorder and Lemonit's own
+ * "Record screen or camera" both produce one — has no Duration in its header,
+ * so `el.duration` is permanently Infinity. Seeking past the end makes the
+ * element scan the file and emit a real duration; that is the only reliable
+ * way to import such a recording with a usable length. Falls back to 0 if the
+ * element never reports one, so callers still get a bounded result.
+ */
+export function settleDuration(el: HTMLMediaElement, done: (seconds: number) => void): void {
+  let finished = false;
+  const finish = (seconds: number) => {
+    if (finished) return;
+    finished = true;
+    el.ontimeupdate = null;
+    done(seconds);
+  };
+  el.ontimeupdate = () => {
+    if (isFinite(el.duration) && el.duration > 0) finish(el.duration);
+  };
+  el.currentTime = 1e101;
+  // If the element cannot resolve it (some MP4 variants), don't hang the import.
+  setTimeout(() => finish(isFinite(el.duration) && el.duration > 0 ? el.duration : 0), 4000);
+}
+
+/**
+ * Does this video file actually contain an audio track?
+ *
+ * The old code assumed *every* non-image asset has audio. That is wrong in two
+ * directions: a silent screen recording (Chrome's MediaRecorder writes a video
+ * track and nothing else) was treated as having audio, and the FFmpeg fallback
+ * graph then emitted `[n:a]` / `amix` references for a stream that does not
+ * exist — the whole export died with "Stream specifier ':a' … matches no
+ * streams". A video with no audio should simply contribute nothing.
+ *
+ * `mozHasAudio` (Firefox) and `webkitAudioDecodedByteCount` (WebKit) answer
+ * directly. Chromium exposes neither, so fall back to asking the decoder: if
+ * decodeAudioData rejects, there is no decodable audio in the container.
+ */
+export async function detectVideoAudio(url: string): Promise<boolean> {
+  const el = document.createElement('video') as HTMLVideoElement & {
+    mozHasAudio?: boolean; webkitAudioDecodedByteCount?: number; audioTracks?: { length: number };
+  };
+  el.preload = 'metadata';
+  el.muted = true;
+  const loaded = await new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), 8000);
+    el.onloadedmetadata = () => { clearTimeout(timer); resolve(true); };
+    el.onerror = () => { clearTimeout(timer); resolve(false); };
+    el.src = url;
+  });
+  if (!loaded) return false;
+  if (typeof el.mozHasAudio === 'boolean') return el.mozHasAudio;
+  if (typeof el.audioTracks?.length === 'number') return el.audioTracks.length > 0;
+  if (typeof el.webkitAudioDecodedByteCount === 'number') return el.webkitAudioDecodedByteCount > 0;
+  // Chromium: decode a moment of audio; rejection means the track isn't there.
+  try {
+    const res = await fetch(url);
+    const bytes = await res.arrayBuffer();
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AC();
+    try { await ctx.decodeAudioData(bytes.slice(0)); return true; }
+    finally { void ctx.close().catch(() => { /* already closed */ }); }
+  } catch {
+    return false;
+  }
+}
+
 /** Probe duration/dimensions with a media element. */
+
 function probeVideo(url: string): Promise<{ duration: number; width: number; height: number; fps: number }> {
   return new Promise((resolve, reject) => {
     const el = document.createElement('video');
@@ -64,9 +134,21 @@ function probeVideo(url: string): Promise<{ duration: number; width: number; hei
     const cleanup = () => { clearTimeout(timeout); el.removeAttribute('src'); el.load(); };
     el.onerror = () => { cleanup(); reject(new Error('This video format cannot be decoded by your browser')); };
     el.onloadedmetadata = () => {
-      const duration = isFinite(el.duration) ? el.duration : 0;
       const width = el.videoWidth || 1280;
       const height = el.videoHeight || 720;
+      const duration = isFinite(el.duration) ? el.duration : 0;
+      // A WebM written by MediaRecorder (Chrome's recorder, and Lemonit's own
+      // "Record screen or camera") has no Duration in its header: the element
+      // reports Infinity for ever. The spec-blessed way to find the real
+      // duration is to seek past the end and wait for the updated value, which
+      // is the only way to import such a file with a usable length.
+      if (!isFinite(el.duration)) {
+        settleDuration(el, (real) => {
+          cleanup();
+          resolve({ duration: real, width, height, fps: 30 });
+        });
+        return;
+      }
       // Try to measure fps via requestVideoFrameCallback (Chromium/Safari).
       const rvfc = (el as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number }).requestVideoFrameCallback;
       if (rvfc && duration > 0) {
@@ -108,7 +190,10 @@ function probeAudio(url: string): Promise<number> {
     const timeout = setTimeout(() => { cleanup(); reject(new Error('Timed out reading audio metadata')); }, 20000);
     const cleanup = () => { clearTimeout(timeout); el.removeAttribute('src'); el.load(); };
     el.onerror = () => { cleanup(); reject(new Error('This audio format cannot be decoded by your browser')); };
-    el.onloadedmetadata = () => { const d = isFinite(el.duration) ? el.duration : 0; cleanup(); resolve(d); };
+    el.onloadedmetadata = () => {
+      if (isFinite(el.duration)) { const d = el.duration; cleanup(); resolve(d); return; }
+      settleDuration(el, (real) => { cleanup(); resolve(real); });
+    };
     el.src = url;
   });
 }
@@ -270,12 +355,19 @@ export async function importFiles(files: File[] | FileList): Promise<ImportResul
         size: stored.size, duration: decodedDims?.duration ?? 0,
         width: decodedDims?.width ?? 0, height: decodedDims?.height ?? 0,
         fps: decodedDims?.fps || 30,
-        hasAudio: decodedDims ? decodedDims.hasAudio : (effectiveKind !== 'image' && effectiveKind !== 'lut'),
+        // A video's audio is discovered below, from the file itself. Audio
+        // assets obviously have audio; stills and LUTs never do.
+        hasAudio: decodedDims ? decodedDims.hasAudio : effectiveKind === 'audio',
         thumb: null, proxyOf: null, createdAt: Date.now(), origin,
       };
       if (effectiveKind === 'video') {
         const meta = await probeVideo(url);
         asset = { ...asset, ...meta, ...(decodedDims ? { duration: decodedDims.duration || meta.duration } : {}) };
+        // Never guess: ask the file. Decoded formats already told us.
+        if (!decodedDims) {
+          try { asset.hasAudio = await detectVideoAudio(url); }
+          catch { asset.hasAudio = false; }
+        }
         try {
           const { thumb } = await grabVideoFrame(url, Math.min(1, meta.duration * 0.1));
           asset.thumb = thumb;

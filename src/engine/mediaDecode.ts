@@ -288,12 +288,20 @@ export function probeVideoBlob(blob: Blob): Promise<{ duration: number; width: n
     const timer = setTimeout(() => done(() => reject(new Error('Timed out reading the converted video'))), 20000);
     el.onerror = () => { clearTimeout(timer); done(() => reject(new Error('The converted video could not be read'))); };
     el.onloadedmetadata = () => {
-      clearTimeout(timer);
-      const out = {
-        duration: isFinite(el.duration) ? el.duration : 0,
-        width: el.videoWidth || 1280, height: el.videoHeight || 720, fps: 30,
+      const finish = (duration: number) => {
+        clearTimeout(timer);
+        done(() => resolve({
+          duration, width: el.videoWidth || 1280, height: el.videoHeight || 720, fps: 30,
+        }));
       };
-      done(() => resolve(out));
+      if (isFinite(el.duration)) { finish(el.duration); return; }
+      // MediaRecorder-style WebM: no header duration. Seek past the end to
+      // make the element scan for it (see settleDuration in media.ts).
+      el.ontimeupdate = () => {
+        if (isFinite(el.duration) && el.duration > 0) { el.ontimeupdate = null; finish(el.duration); }
+      };
+      el.currentTime = 1e101;
+      setTimeout(() => finish(isFinite(el.duration) && el.duration > 0 ? el.duration : 0), 4000);
     };
     el.src = url;
   });

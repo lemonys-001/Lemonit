@@ -115,5 +115,56 @@ console.log('\nfile extensions');
 check('still → png', extForAsset(stillAssets.img) === 'png');
 check('video → mp4', extForAsset(vidAssets.v) === 'mp4');
 
+// ---------------------------------------------------------------------------
+// Regression: the FFmpeg path must be able to finish a real film.
+//
+// Four separate defects made a 26-second, twelve-shot 1080p timeline
+// impossible to export, each one hiding behind the previous:
+//   1. a silent MediaRecorder WebM was marked hasAudio, so the audio graph
+//      referenced [n:a]/amix for a stream that does not exist
+//      ("matches no streams");
+//   2. inputsToWrite filtered on assetId, so the Web Audio mix.wav was never
+//      written ("mix.wav: No such file or directory");
+//   3. one concat=n=2 per clip made a left-deep chain of eleven nested concat
+//      filters, and the wasm heap ran out ("Out of memory");
+//   4. xfade against an RGB segment inserted a converter that buffered whole
+//      1080p frames on both sides (also "Out of memory").
+console.log('\nlong multi-clip base track');
+{
+  const many = Array.from({ length: 12 }, (_, i) => clipFor('v', i * 2.17, 2.17));
+  const g = graph([track('t1', 'video', many)], { v: asset('v', 'video') }, { duration: 26.04, audioMode: 'none' });
+  const concats = g.filterGraph.split(';').filter((c) => c.includes('concat='));
+  check('joins clips with ONE concat, not a nested chain', concats.length === 1, `${concats.length} concat filters`);
+  check('the single concat takes all 12 inputs', (concats[0] || '').includes('concat=n=12'), (concats[0] || '').slice(0, 40));
+
+  const withTrans = many.map((c, i) => (i === 0 ? { ...c, transitionOut: { type: 'crossfade', duration: 0.6 } } : c));
+  const gt = graph([track('t1', 'video', withTrans)], { v: asset('v', 'video') }, { duration: 26.04, audioMode: 'none' });
+  check('a crossfade still becomes an xfade', gt.filterGraph.includes('xfade=transition=fade'));
+  check('xfade inputs are normalised to yuv420p', /\[fa\d+\]\[fb\d+\]xfade/.test(gt.filterGraph));
+  const after = gt.filterGraph.split(';').filter((c) => c.includes('concat=n='));
+  check('the remaining clips are still batched', after.length === 1, `${after.length} concats`);
+}
+
+console.log('\naudio-capable clips');
+{
+  const a = asset('a', 'video', { hasAudio: true });
+  const g = graph([track('t1', 'video', [clipFor('a', 0, 3)])], { a }, { duration: 3, audioMode: 'fallback' });
+  check('an audio-bearing video is referenced as a stream', g.filterGraph.includes(':a]'));
+
+  const silent = asset('s', 'video', { hasAudio: false });
+  const gs = graph([track('t1', 'video', [clipFor('s', 0, 3)])], { s: silent }, { duration: 3, audioMode: 'fallback' });
+  check('a silent video is NOT referenced in the audio graph', !gs.filterGraph.includes(':a]'));
+  check('and no amix is emitted for it', !gs.filterGraph.includes('amix'));
+}
+
+console.log('\nmixdown input is materialised');
+{
+  const g = graph([track('t1', 'video', [clipFor('v', 0, 3)])], { v: asset('v', 'video') }, { duration: 3, audioMode: 'wav' });
+  const written = inputsToWrite(g.inputs).map((i) => i.name);
+  check('audioMode=wav asks for mix.wav to be written', written.includes('mix.wav'), written.join(','));
+  const gf = graph([track('t1', 'video', [clipFor('v', 0, 3)])], { v: asset('v', 'video') }, { duration: 3, audioMode: 'fallback' });
+  check('audioMode=fallback does NOT ask for it', !inputsToWrite(gf.inputs).map((i) => i.name).includes('mix.wav'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
