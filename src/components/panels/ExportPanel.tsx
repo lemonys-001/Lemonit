@@ -247,8 +247,11 @@ export function ExportPanel() {
         </div>
       )}
 
+      {/* Pinned, not last-in-flow: the primary action sat below the fold at
+          1440x900 (measured y=925 in a 900px viewport). */}
+      <div className="export-actions">
       {exporting ? (
-        <div className="panel-section">
+        <div className="panel-section" style={{ marginBottom: 0 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span className="small">{progress.phase}</span>
             <span className="small mono faint">{Math.round(progress.p * 100)}%</span>
@@ -273,6 +276,7 @@ export function ExportPanel() {
           Add to render queue
         </button>
       )}
+      </div>
 
       {failure && !exporting && (
         <div className="warn-box small" role="alert" style={{ marginTop: 8 }}>

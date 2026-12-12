@@ -226,6 +226,19 @@ button { cursor: pointer; }
 .dock-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-3) var(--sp-2); }
 .dock-title { font-weight: var(--fw-strong); font-size: var(--fs-md); letter-spacing: 0.01em; }
 .dock-body { flex: 1; overflow-y: auto; padding: var(--sp-1) var(--sp-3) var(--sp-4); min-height: 0; }
+
+/* Export's primary action must be reachable without scrolling a long panel.
+   The scroll container is .dock-body, so pin the action to its bottom edge.
+   A solid background is required or panel content shows through the pin. */
+.export-actions {
+  position: sticky; bottom: 0; z-index: 2;
+  background: var(--surface);
+  border-top: 1px solid var(--border-soft);
+  margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-4));
+  padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 16px -12px rgba(0,0,0,0.8);
+}
+.export-actions .btn.primary { min-height: var(--tap); }
 .panel-section { margin-bottom: var(--sp-4); }
 .panel-label { font-size: var(--fs-sm); font-weight: var(--fw-strong); color: var(--text-dim); margin: var(--sp-2) 2px var(--sp-2); }
 
