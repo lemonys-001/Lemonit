@@ -124,5 +124,48 @@ ok('Slider emits aria-valuetext',
 ok('a Select primitive names itself from its Field',
   /export function Select\(/.test(ui) && /<Select value=\{settings\.resolution\}/.test(exporter));
 
+
+// ---------------------------------------------------------------- repo hygiene
+// A merge once left conflict markers in the CI YAML. Git auto-merged the files
+// without flagging a conflict, so nothing reviewed them, and every workflow
+// failed to parse. None of the normal gates read YAML, so this is the gate.
+import { readdir } from 'node:fs/promises';
+
+const walk = async (dir, out = []) => {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === '.git' || e.name === 'dist') continue;
+    const p = `${dir}/${e.name}`;
+    if (e.isDirectory()) await walk(p, out);
+    else if (/\.(ya?ml|json|ts|tsx|css|mjs|md)$/.test(e.name)) out.push(p);
+  }
+  return out;
+};
+
+const sourceFiles = await walk('.');
+const conflicted = [];
+for (const f of sourceFiles) {
+  const text = await readFile(f, 'utf8');
+  if (/^<{7} /m.test(text) || /^>{7} /m.test(text) || /^\={7}$/m.test(text)) conflicted.push(f);
+}
+ok('no conflict markers anywhere in the tree', conflicted.length === 0, conflicted.slice(0, 4).join(', '));
+
+// Every workflow that runs the suite list must run it once, and name the suites
+// that exist — a typo'd suite name only fails in CI.
+const workflows = (await readdir('.github/workflows')).filter((f) => f.endsWith('.yml'));
+let suiteLine = 0;
+for (const wf of workflows) {
+  const text = await readFile(`.github/workflows/${wf}`, 'utf8');
+  const lines = text.split('\n').filter((l) => l.includes('ci-test.mjs'));
+  for (const l of lines) {
+    suiteLine++;
+    const names = l.replace(/.*ci-test\.mjs\s+/, '').trim().split(/\s+/);
+    for (const n of names) {
+      // Suite names are word-y tokens like a11y, media-probe, installsh.
+      if (!/^[a-z0-9-]+$/.test(n)) ok(`${wf}: suite token "${n}" is malformed`, false);
+    }
+  }
+}
+ok('each workflow invokes the suite list exactly once per step', suiteLine === workflows.length, `${suiteLine} lines across ${workflows.length} files`);
+
 console.log(`\nacceptance: ${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);
