@@ -218,9 +218,24 @@ export async function exportProject(req: ExportRequest): Promise<ExportResult> {
 
   // ---- FFmpeg path ----
   onProgress('Rendering audio', 0.03);
-  const audio = settings.format !== 'gif' && hasAudioClips
-    ? await renderTimelineAudio(project, assets, rangeStart, duration, (p) => onProgress('Rendering audio', 0.03 + p * 0.12))
-    : null;
+  // The Web Audio mixdown is a convenience, not a requirement: the FFmpeg
+  // graph can mix the source audio itself. It used to be allowed to reject —
+  // a mono 44.1 kHz WAV is enough to provoke `decodeAudioData: Unable to
+  // decode audio data` — and that rejection escaped this ternary, so the
+  // graph was told `audioMode: 'fallback'` *while* the exporter walked the
+  // `'wav'` branch and tried to write a mix.wav that never existed. The whole
+  // export then died with "mix.wav: No such file or directory". Degrade
+  // instead, and say so.
+  let audio: AudioRenderResult | null = null;
+  if (settings.format !== 'gif' && hasAudioClips) {
+    try {
+      audio = await renderTimelineAudio(project, assets, rangeStart, duration, (p) => onProgress('Rendering audio', 0.03 + p * 0.12));
+    } catch (e) {
+      console.warn('[lemonit] Web Audio mixdown failed, will use the FFmpeg audio graph:', e);
+      onProgress('Mixing audio in FFmpeg', 0.15);
+      audio = null;
+    }
+  }
   const blob = await runFFmpegExport(req, { width, height }, audio, null);
   const ext = exportFormat(fallbackFormat(settings.format))?.ext ?? 'mp4';
   const fellBack = fallbackFormat(settings.format) !== settings.format;
@@ -414,7 +429,13 @@ async function runFFmpegExport(req: ExportRequest, dims: { width: number; height
 
     // ---- bake complex clips to PNG sequences ----
     if (graph.bakeClips.length) {
-      const bakeW = Math.min(width, 1280);
+      // Bakes are a full-frame RGBA PNG per frame; at 1080p that is ~8 MB of
+      // decoded frame per output frame and the wasm heap cannot hold a long
+      // sequence of them on top of the encoder. 960px wide is still crisp for
+      // a title or a photo pan (they are rescaled into the 1080p graph anyway)
+      // and keeps a 30s sequence inside the heap. Quoted to the user in the
+      // export notes rather than silently.
+      const bakeW = Math.min(width, 960);
       const bakeH = Math.round((bakeW / width) * height / 2) * 2;
       const bakeProject = { ...project, settings: { ...project.settings, width: bakeW, height: bakeH } };
       const canvas = document.createElement('canvas');

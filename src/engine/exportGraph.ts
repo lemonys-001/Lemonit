@@ -145,8 +145,16 @@ function kfExpr(kfs: { t: number; v: number }[], base: number, start: number, sc
  * Text, bake frames and the audio mix are produced by the app itself and are
  * written by dedicated steps in the exporter.
  */
+/**
+ * Inputs the exporter must materialise in the wasm filesystem.
+ *
+ * Asset-backed inputs are written from IndexedDB; the Web Audio mixdown
+ * (`mix.wav`) is written from the rendered WAV buffer. It has no `assetId`,
+ * so filtering on `assetId` alone silently dropped it and FFmpeg then failed
+ * with "mix.wav: No such file or directory".
+ */
 export function inputsToWrite(inputs: GraphInput[]): GraphInput[] {
-  return inputs.filter((inp) => !!inp.assetId);
+  return inputs.filter((inp) => !!inp.assetId || inp.name === 'mix.wav');
 }
 
 export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
@@ -389,7 +397,12 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     bakeClips.push({ clip, track });
     const out = lbl('bk');
     // bakes may be rendered at reduced resolution to save memory; upscale here
-    chains.push(`[${idx}:v]fps=${n(fps)},settb=AVTB,scale=${W}:${H},format=rgba[${out}]`);
+    // `format=argb` keeps the buffer at 8 bits per channel. The default was
+    // `rgba`, i.e. 16-bit planar — on a 1280x720 bake that is 4x the memory
+    // (about 14 MB per frame) and, with one concat stage per clip queuing
+    // frames behind it, the wasm heap ran out mid-encode with
+    // "Error while filtering: Out of memory" at the end of the first bake.
+    chains.push(`[${idx}:v]fps=${n(fps)},settb=AVTB,scale=${W}:${H},format=argb[${out}]`);
     return { label: out, dur: clip.duration };
   };
 
@@ -406,6 +419,8 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
     const baseTrack = videoTracks[0] ?? null;
     if (baseTrack) {
       const clips = [...baseTrack.clips].sort((a, b) => a.start - b.start);
+      // Contiguous runs that will be joined in one concat at the end.
+      const segments: string[] = [];
       // transition extents per clip
       const preExt = new Map<string, number>();
       const postExt = new Map<string, number>();
@@ -425,12 +440,7 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
           const gap = clip.start - cursor;
           const g = lbl('gap');
           chains.push(`color=c=black:s=${W}x${H}:r=${n(fps)}:d=${n(gap)},settb=AVTB,format=yuv420p[${g}]`);
-          if (acc === null) { acc = g; accDur = gap; }
-          else {
-            const o = lbl('cat');
-            chains.push(`[${acc}][${g}]concat=n=2:v=1:a=0[${o}]`);
-            acc = o; accDur += gap;
-          }
+          segments.push(g);
           cursor = clip.start;
         }
         const pre = preExt.get(clip.id) ?? 0;
@@ -451,30 +461,56 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
           seg = baseSegment(clip, pre, post);
         }
         if (!seg) continue;
-        if (acc === null) { acc = seg.label; accDur = seg.dur; }
-        else {
+        {
           const prev = clips[i - 1];
           const trans = prev?.transitionOut && !needsBake(prev, baseTrack, true) && !needsBake(clip, baseTrack, true)
             && Math.abs(clip.start - (prev.start + prev.duration)) < 0.05 ? prev.transitionOut : null;
-          const o = lbl('bx');
-          if (trans) {
-            chains.push(`[${acc}][${seg.label}]xfade=transition=${XFADE_NAME[trans.type] ?? 'fade'}:duration=${n(trans.duration)}:offset=${n(accDur - trans.duration / 2)}[${o}]`);
+          if (trans && segments.length) {
+            // A transition fuses two segments into one, so it must stay a
+            // pairwise xfade; only the plain joins are batched below.
+            const a = segments.pop()!;
+            const o = lbl('bx');
+            // `format=yuv420p` before the transition is not cosmetic: xfade
+            // negotiates a common pixel format and, against an RGB segment
+            // (stills and baked overlays come out of the compositor as RGBA),
+            // it inserts a converter that buffers whole 1080p frames on both
+            // sides. With a 0.6s transition that was enough to exhaust the
+            // wasm heap — "Error while filtering: Out of memory" four seconds
+            // into a 26-second film. Forcing both inputs to yuv420p first
+            // keeps one frame of state per side.
+            const fa = lbl('fa'), fb = lbl('fb');
+            chains.push(`[${a}]format=yuv420p[${fa}]`);
+            chains.push(`[${seg.label}]format=yuv420p[${fb}]`);
+            chains.push(`[${fa}][${fb}]xfade=transition=${XFADE_NAME[trans.type] ?? 'fade'}:duration=${n(trans.duration)}:offset=${n(accDur - trans.duration / 2)}[${o}]`);
             accDur += seg.dur - trans.duration;
+            segments.push(o);
           } else {
-            chains.push(`[${acc}][${seg.label}]concat=n=2:v=1:a=0[${o}]`);
+            segments.push(seg.label);
             accDur += seg.dur;
           }
-          acc = o;
         }
         cursor = clip.start + clip.duration;
       }
       // tail gap to full duration
-      if (acc !== null && accDur < duration - 0.01) {
+      if (segments.length && accDur < duration - 0.01) {
         const g = lbl('tail');
         chains.push(`color=c=black:s=${W}x${H}:r=${n(fps)}:d=${n(duration - accDur)},settb=AVTB,format=yuv420p[${g}]`);
+        segments.push(g);
+        accDur = duration;
+      }
+      // Batched join. The graph used to append one `concat=n=2` per clip, i.e.
+      // a left-deep chain of eleven nested concat filters for a twelve-shot
+      // film. Each stage keeps its own queue of full-size 1080p frames, so the
+      // wasm heap ran out partway through the encode ("Error while filtering:
+      // Out of memory") even though the timeline was only 26 seconds. One
+      // concat with N inputs is a single filter with N queues, and it is the
+      // difference between a film that exports and one that cannot.
+      if (segments.length === 1) {
+        acc = segments[0];
+      } else if (segments.length > 1) {
         const o = lbl('cat');
-        chains.push(`[${acc}][${g}]concat=n=2:v=1:a=0[${o}]`);
-        acc = o; accDur = duration;
+        chains.push(segments.map((x) => `[${x}]`).join('') + `concat=n=${segments.length}:v=1:a=0[${o}]`);
+        acc = o;
       }
     }
     if (acc === null) {
@@ -585,7 +621,12 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
         if (!isAudible(track, project.tracks)) continue;
         for (const clip of track.clips) {
           const asset = clip.assetId ? assets[clip.assetId] : null;
-          if (!asset || !asset.hasAudio || asset.kind === 'image') continue;
+          // `hasAudio` is now measured from the file at import time. The extra
+          // kind guard means a stale asset (imported by an older build that
+          // guessed `hasAudio: true` for every video) can never produce an
+          // `:a` reference to a stream that does not exist, which used to fail
+          // the whole export with "matches no streams".
+          if (!asset || !asset.hasAudio || asset.kind === 'image' || asset.kind === 'lut') continue;
           if (clip.start + clip.duration <= 0 || clip.start >= duration) continue;
           const idx = inputFor(asset);
           const speed = clip.speed;
@@ -633,6 +674,14 @@ export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
   } else if (base === 'mp4') {
     outputArgs.push('-map', `[${acc}]`, ...audioMap,
       '-c:v', 'libx264', '-preset', 'veryfast',
+      // Bound the encoder's memory. x264's defaults are tuned for a desktop
+      // process (a 40-frame rc-lookahead plus frame threads holding full-size
+      // reference frames); inside the FFmpeg.wasm 32-bit heap on a 1080p
+      // timeline that is enough to die with "Error while filtering: Out of
+      // memory" partway through. Fewer lookahead frames and one frame thread
+      // cost a little compression efficiency and nothing in correctness.
+      '-x264-params', 'rc-lookahead=10:sync-lookahead=0:bframes=3',
+      '-threads', '1',
       '-b:v', `${n(bitrateMbps)}M`, '-maxrate', `${n(bitrateMbps * 1.4)}M`, '-bufsize', `${n(bitrateMbps * 2)}M`,
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
     if (audioMap.length) outputArgs.push('-c:a', 'aac', '-b:a', '192k');

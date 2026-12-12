@@ -1,3 +1,31 @@
+/**
+ * Pick the one line out of FFmpeg's log tail that actually explains a failure.
+ *
+ * FFmpeg prints the whole filtergraph before the error, so the useful line is
+ * always one of a small set of phrasings. Falls back to the last non-empty
+ * line so nothing is ever silently dropped.
+ */
+export function exportFailureDetail(full: string): string {
+  const lines = full.split('\n').map((l) => l.trim()).filter(Boolean);
+  const patterns = [
+    /matches no streams/i,
+    /Stream specifier/i,
+    /No such file or directory/i,
+    /Invalid argument/i,
+    /Conversion failed/i,
+    /Error while opening encoder/i,
+    /Unknown encoder/i,
+    /Cannot allocate memory/i,
+    /out of memory/i,
+    /av_interleaved_write_frame/i,
+  ];
+  for (const rx of patterns) {
+    const hit = lines.find((l) => rx.test(l));
+    if (hit) return hit.length > 240 ? hit.slice(0, 240) + '…' : hit;
+  }
+  return lines.length > 1 ? lines[lines.length - 1].slice(0, 240) : '';
+}
+
 /** Export tab: format / resolution / fps / bitrate / presets / engine. */
 import { exportAdvisories } from '../../lib/advisories';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +54,7 @@ export function ExportPanel() {
   const [progress, setProgress] = useState({ phase: '', p: 0 });
   const [wcCaps, setWcCaps] = useState<WebCodecsCaps | null>(null);
   const [lastResult, setLastResult] = useState<{ blob: Blob; filename: string; engine: string; warning?: string } | null>(null);
+  const [failure, setFailure] = useState<{ summary: string; detail: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const dims = computeExportDims(project, settings);
@@ -58,6 +87,7 @@ export function ExportPanel() {
     if (duration <= 0) { useStore.getState().toast('Timeline is empty', 'info'); return; }
     setExporting(true);
     setLastResult(null);
+    setFailure(null);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -72,10 +102,14 @@ export function ExportPanel() {
     } catch (e) {
       if ((e as Error).name === 'AbortError') useStore.getState().toast('Export cancelled', 'info');
       else {
-        // Keep the first line readable in the toast; the full detail (including
-        // the FFmpeg log tail) goes to the console for diagnosis.
+        // The first line is the summary; the FFmpeg log tail that follows is
+        // the only part that explains *why*. Keep the summary readable in the
+        // panel and show the most useful log line beside it, both on screen —
+        // the user should never have to open DevTools to learn that a filter
+        // could not find a stream.
         const full = errorMessage(e);
         console.error('[lemonit] export failed', full);
+        setFailure({ summary: full.split('\n')[0], detail: exportFailureDetail(full) });
         useStore.getState().toast(`Export failed: ${full.split('\n')[0]}`, 'error');
       }
     } finally {
@@ -240,6 +274,19 @@ export function ExportPanel() {
         </button>
       )}
 
+      {failure && !exporting && (
+        <div className="warn-box small" role="alert" style={{ marginTop: 8 }}>
+          <b>{failure.summary}</b>
+          {failure.detail && (
+            <div className="mono small" style={{ marginTop: 4, opacity: 0.85 }}>{failure.detail}</div>
+          )}
+          {settings.engine !== 'ffmpeg' && (
+            <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => setSettings({ engine: 'ffmpeg' })}>
+              Try the FFmpeg engine
+            </button>
+          )}
+        </div>
+      )}
       {lastResult && !exporting && (
         <>
           {lastResult.warning && (
