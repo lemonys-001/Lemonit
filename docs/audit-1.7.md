@@ -12,6 +12,8 @@ says so instead of claiming a fix.
 | Audited build | `index-f6hOW3rs.js`, served from `dist/` |
 | Branch | `arena/74ef8457-lemonit` |
 | Screenshots | `docs/shots/audit-1.7/` — before = the v1.7.0 build, after = this branch |
+| Test log | `docs/test-log-1.7.md` |
+| Final report | `docs/report-1.7.1.md` |
 
 Reproduce anything below with `npm run build && npx serve -s dist`, then the
 steps in the **Repro** column. Probe scripts used are listed in
