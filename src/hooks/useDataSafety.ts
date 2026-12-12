@@ -6,10 +6,10 @@
  *
  * All of it is local. No network call is made from this hook.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import {
-  beginSession, clearCrash, detectCrash, endSession, heartbeat,
+  beginSession, clearCrash, detectCrash, heartbeat, markCleanExit,
   loadHistory, saveHistory, createBackup,
 } from '../lib/dataSafety';
 import { decideTier, FrameWatchdog, saveSafetyPrefs, watchPower } from '../lib/deviceProfile';
@@ -30,19 +30,41 @@ export function useDataSafety() {
   const prefs = useStore((s) => s.safety.prefs);
   const started = useRef<string | null>(null);
   const lastBackup = useRef(0);
+  // Crash detection must finish before a new session marker is written, or it
+  // overwrites the very marker detection is about to read (reproduced: the
+  // recovery offer never appeared after a real crash).
+  const [crashChecked, setCrashChecked] = useState(false);
 
   // ---- crash detection, once per app start ----
   useEffect(() => {
     void (async () => {
-      const report = await detectCrash();
-      if (report.crashed && report.recoverable) useStore.getState().setCrash(report);
-      else await clearCrash();
+      try {
+        const report = await detectCrash();
+        if (report.crashed && report.recoverable) useStore.getState().setCrash(report);
+        else await clearCrash();
+      } finally {
+        setCrashChecked(true);
+      }
     })();
+  }, []);
+
+  // ---- this tab is going away on purpose ----
+  // Registered at mount, not at project load: a reload straight after the
+  // first paint must still be recorded as a clean exit.
+  useEffect(() => {
+    const bye = () => markCleanExit();
+    const onHide = () => { if (document.visibilityState === 'hidden') markCleanExit(); };
+    window.addEventListener('pagehide', bye);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', bye);
+      document.removeEventListener('visibilitychange', onHide);
+    };
   }, []);
 
   // ---- session marker ----
   useEffect(() => {
-    if (!loaded || !projectId) return;
+    if (!crashChecked || !loaded || !projectId) return;
     if (started.current !== projectId) {
       started.current = projectId;
       void beginSession(useStore.getState().project);
@@ -56,7 +78,7 @@ export function useDataSafety() {
         }
       }).catch(() => undefined);
     }
-  }, [loaded, projectId]);
+  }, [crashChecked, loaded, projectId]);
 
   // ---- history + heartbeat + rotated backups ----
   useEffect(() => {
@@ -70,14 +92,6 @@ export function useDataSafety() {
       void createBackup(s.project, s.assets).catch(() => undefined);
     }
   }, [past, future, loaded, projectId]);
-
-  // ---- clean close ----
-  useEffect(() => {
-    const bye = () => { void endSession(); };
-    window.addEventListener('pagehide', bye);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void endSession(); });
-    return () => { window.removeEventListener('pagehide', bye); };
-  }, []);
 
   // ---- battery ----
   useEffect(() => {

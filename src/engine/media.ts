@@ -109,18 +109,68 @@ export async function detectVideoAudio(url: string): Promise<boolean> {
   if (!loaded) return false;
   if (typeof el.mozHasAudio === 'boolean') return el.mozHasAudio;
   if (typeof el.audioTracks?.length === 'number') return el.audioTracks.length > 0;
-  if (typeof el.webkitAudioDecodedByteCount === 'number') return el.webkitAudioDecodedByteCount > 0;
-  // Chromium: decode a moment of audio; rejection means the track isn't there.
+  // webkitAudioDecodedByteCount is only evidence *after* playback: Chromium
+  // defines it from the start and reports 0 for a file it has not played yet,
+  // which made every import answer "no audio" before reaching the container
+  // check below (reproduced: an MP4 with an mp4a track imported as false).
+  if (typeof el.webkitAudioDecodedByteCount === 'number' && el.webkitAudioDecodedByteCount > 0) return true;
+  // Chromium exposes no audio-track API, and decodeAudioData cannot demux a
+  // video container — it rejects on any MP4, so every imported video used to
+  // claim it had no sound (reproduced: an MP4 with an mp4a track imported as
+  // hasAudio:false, hiding the Audio inspector and the export audio path).
+  // Ask the container instead: MP4 declares tracks in moov/trak/mdia/hdlr and
+  // WebM in TrackEntry/CodecID. Read only the bytes needed to answer.
   try {
     const res = await fetch(url);
-    const bytes = await res.arrayBuffer();
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AC();
-    try { await ctx.decodeAudioData(bytes.slice(0)); return true; }
-    finally { void ctx.close().catch(() => { /* already closed */ }); }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return containerHasAudioTrack(bytes);
   } catch {
     return false;
   }
+}
+
+/**
+ * Does this container declare an audio track? Reads the track table, not the
+ * media data, so it is exact and cheap. Unknown containers answer false.
+ */
+export function containerHasAudioTrack(b: Uint8Array): boolean {
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n));
+  // ---- ISO BMFF (mp4/mov/m4a): walk top-level boxes to moov, then traks. ----
+  if (b.length > 12 && ascii(4, 4) === 'ftyp') {
+    const u32 = (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    let pos = 0;
+    while (pos + 8 <= b.length) {
+      const size = u32(pos);
+      const type = ascii(pos + 4, 4);
+      if (type === 'moov') {
+        // Inside moov, each trak carries exactly one hdlr; look for 'soun'.
+        const end = size > 8 ? Math.min(b.length, pos + size) : b.length;
+        for (let i = pos + 8; i + 12 <= end; i++) {
+          if (b[i] === 0x68 && b[i + 1] === 0x64 && b[i + 2] === 0x6C && b[i + 3] === 0x72) {
+            // hdlr: 4 size, 4 type, 1 version, 3 flags, 4 pre_defined, 4 handler_type
+            if (ascii(i + 12, 4) === 'soun') return true;
+          }
+        }
+        return false;
+      }
+      if (size < 8) break; // malformed: stop rather than loop forever
+      pos += size;
+    }
+    return false;
+  }
+  // ---- Matroska/WebM: CodecID strings start with A_ for audio. ----
+  if (b.length > 4 && b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) {
+    const needle = [0x41, 0x5F]; // "A_"
+    for (let i = 0; i + 1 < b.length; i++) {
+      if (b[i] === needle[0] && b[i + 1] === needle[1]) {
+        // Require a plausible codec id right after, e.g. A_OPUS / A_VORBIS / A_AAC.
+        const id = ascii(i, 8).replace(/[^A-Z0-9_]/g, '');
+        if (/^A_(OPUS|VORBIS|AAC|MPEG|AC3|PCM|FLAC|EAC3)/.test(id)) return true;
+      }
+    }
+    return false;
+  }
+  return false;
 }
 
 /** Probe duration/dimensions with a media element. */

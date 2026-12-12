@@ -39,7 +39,7 @@ import { exportInterchange, INTERCHANGE_EXPORTS } from '../../lib/interchangeAct
 import { exportSubtitleFile } from '../../lib/subtitleActions';
 import type { ExportSettings } from '../../types';
 import { IconExport, IconDownload, IconChip } from '../Icons';
-import { Field, Segmented, Slider } from '../ui';
+import { Field, Segmented, Select, Slider } from '../ui';
 import { renderQueue } from '../../lib/renderQueue';
 import { RenderQueuePanel } from '../RenderQueuePanel';
 
@@ -176,10 +176,10 @@ export function ExportPanel() {
           </div>
           <div className="panel-section">
             <Field label={`Resolution — ${dims.width}×${dims.height}`}>
-              <select className="input" value={settings.resolution} onChange={(e) => setSettings({ resolution: e.target.value as ExportSettings['resolution'] })}>
+              <Select value={settings.resolution} onChange={(v) => setSettings({ resolution: v as ExportSettings['resolution'] })}>
                 {Object.keys(RESOLUTIONS).map((r) => <option key={r} value={r}>{r}</option>)}
                 <option value="source">Source ({project.settings.width}×{project.settings.height})</option>
-              </select>
+              </Select>
             </Field>
             <Field label={`Frame rate — ${settings.fps} fps`}>
               <Slider value={settings.fps} min={12} max={60} step={1} onChange={(v) => setSettings({ fps: Math.round(v) })} history={false} format={(v) => `${v}`} />
@@ -247,8 +247,11 @@ export function ExportPanel() {
         </div>
       )}
 
+      {/* Pinned, not last-in-flow: the primary action sat below the fold at
+          1440x900 (measured y=925 in a 900px viewport). */}
+      <div className="export-actions">
       {exporting ? (
-        <div className="panel-section">
+        <div className="panel-section" style={{ marginBottom: 0 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span className="small">{progress.phase}</span>
             <span className="small mono faint">{Math.round(progress.p * 100)}%</span>
@@ -273,6 +276,7 @@ export function ExportPanel() {
           Add to render queue
         </button>
       )}
+      </div>
 
       {failure && !exporting && (
         <div className="warn-box small" role="alert" style={{ marginTop: 8 }}>

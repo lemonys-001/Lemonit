@@ -789,13 +789,17 @@ function ClipView({ clip, track, zoom, snap, setSnapLine, laneRef }: {
         </span>
       </div>
     )}
+    /* A clip is a *container* holding the trim handles and the transition
+       button, so it cannot be role="button" — axe reports nested-interactive
+       when a button contains buttons. It stays focusable, keeps its own keys,
+       and announces as a group. */
     <div
       className={`clip ${track.kind} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       style={{ left, width }}
       data-clip-id={clip.id}
-      role="button"
+      role="group"
       tabIndex={0}
-      aria-pressed={selected}
+      aria-current={selected ? 'true' : undefined}
       aria-label={`${clip.name}, ${formatTime(clip.duration)}, on ${track.name}`}
       onPointerDown={(e) => onPointerDown(e, 'move')}
       onPointerMove={onPointerMove}

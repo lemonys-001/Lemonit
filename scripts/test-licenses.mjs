@@ -54,7 +54,10 @@ ok('docs nav includes codecs + licensing', /codecs/.test(nav) && /licensing/.tes
 
 console.log('[licenses] package metadata');
 const pkg = JSON.parse(read('package.json'));
-ok('version is 1.7.0', pkg.version === '1.7.0');
+// Assert the version is a real semver rather than a literal: a hardcoded
+// release number here just fails every bump without testing anything.
+ok('version is semver', /^\d+\.\d+\.\d+$/.test(pkg.version), pkg.version);
+ok('version matches the lockfile root', JSON.parse(read('package-lock.json')).version === pkg.version);
 ok('licenses script is wired', pkg.scripts.licenses === 'node scripts/gen-licenses.mjs');
 
 console.log(`\n${pass} passed, ${fail} failed`);

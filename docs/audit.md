@@ -4,9 +4,12 @@
 Chromium (1440×900 and 390×844), real clicks and drags, plus source reading. Every
 finding below was reproduced; none is inferred from the code alone.
 
-> Status: **all six findings fixed and released as 1.7.0** (see the table). Each fix
-> has a regression test or a browser probe; the two Phase-3 additions (per-clip
-> re-link, named markers) also shipped.
+> Status: **shipped as v1.7.0** (<https://github.com/lemonys-001/Lemonit/releases/tag/v1.7.0>).
+> All six findings are fixed, with a regression test or browser probe each; the
+> two Phase-3 additions (per-clip re-link, named markers) shipped with them.
+> Phase 4 then dogfooded the deployed build and found six more defects — four of
+> which independently blocked exporting a real 26-second film. Those are in
+> [`dogfood.md`](./dogfood.md) and also shipped in 1.7.0.
 
 Baseline health is good: `tsc -b` clean, 23/23 node suites green, no console errors on
 a normal session, no horizontal overflow at 390×844, autosave survives reload.

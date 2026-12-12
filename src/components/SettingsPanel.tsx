@@ -53,7 +53,7 @@ export function SettingsPanel() {
   // new handler identity on every render re-ran the effect, losing the opener
   // so Escape dropped focus on <body> instead of returning it to the gear.
   const closeSettings = useCallback(() => setUI({ showSettings: false }), [setUI]);
-  useDialog(open ? panelRef : { current: null }, closeSettings);
+  useDialog(panelRef, closeSettings, open);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs());
   const [report, setReport] = useState<CacheReport | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]);
@@ -149,7 +149,7 @@ export function SettingsPanel() {
   };
 
   return (
-    <div className="modal-scrim" role="presentation" onClick={() => setUI({ showSettings: false })}>
+    <div className="modal-overlay" role="presentation" onPointerDown={(e) => { if (e.target === e.currentTarget) setUI({ showSettings: false }); }}>
       <div className="modal settings-modal" role="dialog" aria-modal="true" aria-label={t('settings.title')} ref={panelRef} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{t('settings.title')}</h2>

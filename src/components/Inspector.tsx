@@ -22,7 +22,7 @@ const PERSPECTIVE_PRESETS: { label: string; patch: Partial<PerspectiveSettings> 
   { label: 'Skew', patch: { tiltX: 0, tiltY: 0, pin: { tl: [0.12, -0.06], tr: [0.12, 0.06], br: [-0.12, 0.06], bl: [-0.12, -0.06] } } },
 ];
 import { clamp, formatTime } from '../lib/utils';
-import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field } from './ui';
+import { Slider, InspRow, Section, Segmented, ColorField, Toggle, Field, Select } from './ui';
 import { CROP_RATIOS, clampCrop } from '../lib/geometry';
 import { MOTION_PRESETS, motionKeyframes } from '../lib/motion';
 import { applyCropAspect } from './StageOverlay';
@@ -56,6 +56,11 @@ export function Inspector() {
     return () => { alive = false; };
   }, [clip.assetId, asset]);
   const isVideo = asset?.kind === 'video';
+  // Audio has no frame, so Transform/Perspective/Color/Mask/Ken Burns cannot
+  // do anything to it. Offering them made a WAV clip look editable in ways
+  // that silently did nothing. Audio clips get the audio sections only.
+  const isAudioOnly = asset?.kind === 'audio';
+  const visual = !isAudioOnly && !clip.text;
   const update = (patch: Partial<Clip>, history = true) => useStore.getState().updateClip(clip.id, patch, history);
   const updateColor = (patch: Partial<Clip['color']>, history = true) => useStore.getState().updateClipColor(clip.id, patch, history);
   const updatePersp = (patch: Partial<PerspectiveSettings>, history = true) =>
@@ -138,9 +143,9 @@ export function Inspector() {
               <textarea className="input" value={clip.text.content} rows={2} onChange={(e) => update({ text: { ...clip.text!, content: e.target.value }, name: e.target.value.slice(0, 24) })} />
             </Field>
             <InspRow label="Font">
-              <select className="input" value={clip.text.font} onChange={(e) => update({ text: { ...clip.text!, font: e.target.value } })}>
+              <Select value={clip.text.font} onChange={(v) => update({ text: { ...clip.text!, font: v } })}>
                 {fontChoices().map((f) => <option key={f.family} value={f.family}>{f.family}{f.imported ? ' (imported)' : ''}</option>)}
-              </select>
+              </Select>
             </InspRow>
             <InspRow label="Size"><Slider value={clip.text.size} min={0.02} max={0.3} onChange={(v) => update({ text: { ...clip.text!, size: v } }, false)} format={(v) => `${Math.round(v * 100)}`} /></InspRow>
             <InspRow label="Weight">
@@ -174,7 +179,8 @@ export function Inspector() {
         )}
 
         {/* transform */}
-        <Section title="Transform" defaultOpen={!clip.text}>
+        {visual && (
+        <Section title="Transform" defaultOpen>
           <div className="panel-label" style={{ marginTop: 0 }}>Motion</div>
           <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
             {MOTION_PRESETS.map((m) => (
@@ -195,9 +201,9 @@ export function Inspector() {
           <InspRow label="Opacity"><Slider value={clip.opacity} min={0} max={1} onChange={(v) => update({ opacity: v }, false)} format={(v) => `${Math.round(v * 100)}%`} /></InspRow>
           <InspRow label="Flip"><Toggle on={clip.flipH} onChange={(v) => update({ flipH: v })} label="Flip H" /><Toggle on={clip.flipV} onChange={(v) => update({ flipV: v })} label="Flip V" /></InspRow>
           <InspRow label="Blend">
-            <select className="input" value={clip.blend} onChange={(e) => update({ blend: e.target.value as Clip['blend'] })}>
+            <Select value={clip.blend} onChange={(v) => update({ blend: v as Clip['blend'] })}>
               {['normal', 'screen', 'multiply', 'overlay', 'add', 'darken', 'lighten'].map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            </Select>
           </InspRow>
           {!clip.text && !clip.draw && (
             <>
@@ -208,13 +214,12 @@ export function Inspector() {
                 <IconCrop /> {stageTool === 'crop' ? 'Done cropping' : 'Drag the crop box on the preview'}
               </button>
               <InspRow label="Ratio">
-                <select className="input" value={cropAspect} onChange={(e) => {
-                  const id = e.target.value;
+                <Select value={cropAspect} onChange={(id) => {
                   setUI({ cropAspect: id });
                   update({ crop: applyCropAspect(clip, id, asset?.width || 1920, asset?.height || 1080) });
                 }}>
                   {CROP_RATIOS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-                </select>
+                </Select>
               </InspRow>
               <InspRow label="Crop L"><Slider value={clip.crop.l} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, l: v }) }, false)} /></InspRow>
               <InspRow label="Crop R"><Slider value={clip.crop.r} min={0} max={0.95} onChange={(v) => update({ crop: clampCrop({ ...clip.crop, r: v }) }, false)} /></InspRow>
@@ -224,9 +229,10 @@ export function Inspector() {
             </>
           )}
         </Section>
+        )}
 
         {/* perspective / corner pin */}
-        {pro && !clip.text && (
+        {pro && visual && (
           <Section title="Perspective" defaultOpen={false}>
             <p className="small faint" style={{ margin: '4px 0 8px' }}>
               Tilt the clip in 3D, or pull its corners out of square. The
@@ -265,7 +271,7 @@ export function Inspector() {
         )}
 
         {/* color */}
-        {!clip.text && (
+        {visual && (
           <Section title="Color" defaultOpen={false}>
             <div className="row" style={{ flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
               {FILTER_PRESETS.slice(0, 6).map((f) => (
@@ -297,7 +303,7 @@ export function Inspector() {
         )}
 
         {/* mask */}
-        {pro && !clip.text && (
+        {pro && visual && (
           <Section title="Mask" defaultOpen={false}>
             <InspRow label="Enable"><Toggle on={clip.mask.enabled} onChange={(v) => update({ mask: { ...clip.mask, enabled: v } })} /></InspRow>
             <button className={`btn block sm${stageTool === 'mask' ? ' active' : ''}`}
@@ -315,9 +321,9 @@ export function Inspector() {
           </Section>
         )}
 
-        {/* audio */}
-        {asset?.hasAudio && (
-          <Section title="Audio" defaultOpen={false}>
+        {/* audio — the only meaningful controls for a sound-only clip */}
+        {(asset?.hasAudio || isAudioOnly) && (
+          <Section title="Audio" defaultOpen={!!isAudioOnly}>
             <InspRow label="Volume"><Slider value={clip.volume} min={0} max={2} onChange={(v) => update({ volume: v }, false)} format={(v) => `${Math.round(v * 100)}%`} /></InspRow>
             <InspRow label="Fade in"><Slider value={clip.fadeIn} min={0} max={5} onChange={(v) => update({ fadeIn: v }, false)} format={(v) => `${v.toFixed(1)}s`} /></InspRow>
             <InspRow label="Fade out"><Slider value={clip.fadeOut} min={0} max={5} onChange={(v) => update({ fadeOut: v }, false)} format={(v) => `${v.toFixed(1)}s`} /></InspRow>
@@ -328,10 +334,10 @@ export function Inspector() {
         )}
 
         {/* keyframes */}
-        {pro && <KeyframeSection clip={clip} />}
+        {pro && <KeyframeSection clip={clip} audioOnly={!!isAudioOnly} />}
         {!pro && (
           <p className="small faint" style={{ margin: 'var(--sp-3) 0' }}>
-            Switch to <b>Pro</b> in the top bar for perspective, masks, chroma key and keyframes.
+            Switch to <b>Advanced</b> in the top bar for perspective, masks, chroma key and keyframes.
           </p>
         )}
       </div>
@@ -339,21 +345,24 @@ export function Inspector() {
   );
 }
 
-function KeyframeSection({ clip }: { clip: Clip }) {
+function KeyframeSection({ clip, audioOnly = false }: { clip: Clip; audioOnly?: boolean }) {
   const time = useStore((s) => s.time);
   const setKeyframe = useStore((s) => s.setKeyframe);
   const removeKeyframe = useStore((s) => s.removeKeyframe);
   const local = clamp(time - clip.start, 0, clip.duration);
-  const props: { prop: KeyframeProp; label: string; get: () => number }[] = [
-    { prop: 'x', label: 'Position X', get: () => clip.x },
-    { prop: 'y', label: 'Position Y', get: () => clip.y },
-    { prop: 'scale', label: 'Scale', get: () => clip.scale },
-    { prop: 'rotation', label: 'Rotation', get: () => clip.rotation },
-    { prop: 'opacity', label: 'Opacity', get: () => clip.opacity },
-    { prop: 'volume', label: 'Volume', get: () => clip.volume },
-    { prop: 'tiltX', label: 'Tilt X', get: () => clip.perspective.tiltX },
-    { prop: 'tiltY', label: 'Tilt Y', get: () => clip.perspective.tiltY },
-  ];
+  // An audio clip has no position, scale or rotation to animate.
+  const props: { prop: KeyframeProp; label: string; get: () => number }[] = audioOnly
+    ? [{ prop: 'volume', label: 'Volume', get: () => clip.volume }]
+    : [
+        { prop: 'x', label: 'Position X', get: () => clip.x },
+        { prop: 'y', label: 'Position Y', get: () => clip.y },
+        { prop: 'scale', label: 'Scale', get: () => clip.scale },
+        { prop: 'rotation', label: 'Rotation', get: () => clip.rotation },
+        { prop: 'opacity', label: 'Opacity', get: () => clip.opacity },
+        { prop: 'volume', label: 'Volume', get: () => clip.volume },
+        { prop: 'tiltX', label: 'Tilt X', get: () => clip.perspective.tiltX },
+        { prop: 'tiltY', label: 'Tilt Y', get: () => clip.perspective.tiltY },
+      ];
   const EASES: { v: Ease; label: string }[] = [
     { v: 'linear', label: 'Linear' },
     { v: 'easeIn', label: 'Ease in' },

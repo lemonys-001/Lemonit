@@ -55,6 +55,17 @@ export interface SessionMarker {
   edits: number;
 }
 
+/**
+ * "A session is live right now", kept in localStorage on purpose.
+ *
+ * The crash signal has to survive `pagehide`, and IndexedDB cannot: an async
+ * read-modify-write is killed when the page goes away (reproduced — every
+ * clean reload offered recovery). localStorage writes synchronously, so
+ * removing this key during unload always lands, and a key still present at
+ * startup means the previous session really did die without closing.
+ */
+const LIVE_KEY = 'lemonit-session-live';
+
 const SESSION_KEY = 'lemonit-session';
 
 export async function beginSession(project: Project): Promise<void> {
@@ -62,7 +73,27 @@ export async function beginSession(project: Project): Promise<void> {
     projectId: project.id, projectName: project.name,
     startedAt: Date.now(), lastSeenAt: Date.now(), closedAt: null, edits: 0,
   };
+  try { localStorage.setItem(LIVE_KEY, project.id); } catch { /* private mode */ }
   await kvPut(SESSION_KEY, marker);
+}
+
+/**
+ * Remember "this tab went away on purpose".
+ *
+ * `pagehide` gives no time for a read-modify-write, and awaiting IndexedDB
+ * during unload loses the write (reproduced: every clean reload offered
+ * recovery). The marker already in the store carries everything we need, so
+ * the unload path only has to overwrite `closedAt` — one transaction, no read.
+ */
+export function markCleanExit(): void {
+  // Synchronous, so it cannot be cut short by the unload.
+  try { localStorage.removeItem(LIVE_KEY); } catch { /* private mode */ }
+  // Best-effort bookkeeping only; nothing depends on this write landing.
+  void (async () => {
+    const m = await kvGet<SessionMarker>(SESSION_KEY);
+    if (!m || m.closedAt) return;
+    await kvPut(SESSION_KEY, { ...m, closedAt: Date.now() });
+  })().catch(() => undefined);
 }
 
 export async function heartbeat(edits = 0): Promise<void> {
@@ -94,6 +125,10 @@ export interface CrashReport {
 export async function detectCrash(): Promise<CrashReport> {
   const m = await kvGet<SessionMarker>(SESSION_KEY);
   const none: CrashReport = { crashed: false, projectId: null, projectName: '', minutesAgo: 0, edits: 0, recoverable: false };
+  // The live flag is the crash signal: a clean exit removes it synchronously.
+  let live: string | null = null;
+  try { live = localStorage.getItem(LIVE_KEY); } catch { /* private mode */ }
+  if (!live) return none;
   if (!m || m.closedAt) return none;
   const saved = await listProjects();
   const rec = saved.find((p) => p.id === m.projectId);
@@ -108,6 +143,7 @@ export async function detectCrash(): Promise<CrashReport> {
 }
 
 export async function clearCrash(): Promise<void> {
+  try { localStorage.removeItem(LIVE_KEY); } catch { /* private mode */ }
   await kvDelete(SESSION_KEY);
 }
 

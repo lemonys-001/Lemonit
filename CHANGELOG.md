@@ -5,6 +5,73 @@ All notable changes to Lemonit are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Lemonit is free, open source
 (GPL-3.0-or-later), local-first, with no accounts, no watermark and no tracking.
 
+## [1.7.1] — 2026-12-12
+
+Trust-breaker pass on a live audit of 1.7.0 (`docs/audit-1.7.md`). No new
+features: six P0 defects that made the app look broken, plus the audio-detection
+bug found while verifying them. Every finding was reproduced through the UI
+before it was fixed.
+
+### Fixed
+- **Tab did nothing, anywhere.** `SettingsPanel` stays mounted while closed and
+  installed the shared focus trap with a null root, so the trap found zero
+  focusables and called `preventDefault()` on every Tab the app received.
+  `useDialog` now takes an `enabled` flag, does nothing without a root, and
+  falls through to native Tab when a dialog contains nothing focusable. A
+  closed Settings also no longer loses the opener it should restore focus to.
+  Measured: 40 distinct stops in 40 presses from the body.
+- **Confirmations rendered *under* the dialog that raised them.** Overlays were
+  all `z-index: 100`, so DOM order won and "Start a new project?" was invisible
+  behind Projects. Overlays now take a stacking depth on mount (confirm 102 vs
+  Projects 101) and focus lands on Cancel.
+- **Every clean reload offered "Recover your last session?"** The crash marker
+  was written during `pagehide` with an async read-modify-write that unload
+  killed, and the next session overwrote the marker before detection read it.
+  The crash signal is now a synchronous `localStorage` flag, and a new session
+  waits for detection to finish. Clean reloads are silent; a killed tab still
+  offers recovery and restores the autosave.
+- **Settings opened as a 560×380 box in the bottom-left corner.** It rendered
+  inside `class="modal-scrim"`, a class with no CSS rule anywhere, so it fell
+  into document flow. It now uses the shared centred overlay: `440,260` at
+  1440×900, in-viewport at 390×844.
+- **Audio clips offered visual-only controls.** A WAV showed Transform, Ken
+  Burns, Frame, Blend, Crop, Perspective, Mask and position keyframes — all
+  silent no-ops. The inspector is type-aware; audio gets Volume, fades, EQ,
+  enhancer and speed, and opens the Audio section by default.
+- **The export button was below the fold.** `y=925` in a 900px viewport. The
+  action is now a sticky, safe-area-aware footer: `728`.
+- **Every imported video claimed it had no audio.** `detectVideoAudio`
+  short-circuited on `webkitAudioDecodedByteCount`, which Chromium reports as
+  `0` before playback, and its fallback could not demux a video container. It
+  now reads the container's track table (MP4 `moov → hdlr`, Matroska `A_`
+  CodecID). An MP4 with an AAC track imports `hasAudio: true`, so Audio,
+  Detach audio, beat detection and the export pre-flight are correct.
+- **~48 sliders and selects had no accessible name.** `InspRow` and `Field`
+  associate their visible label via `htmlFor`, `Slider` emits `aria-valuetext`,
+  and a new `Select` inherits its field's name. Export measured 0 unlabelled.
+
+### Changed
+- **"Beginner / Pro" → "Simple / Advanced"**, with tooltips that say both are
+  free and the switch only changes how many controls are shown. It read like a
+  paid tier, which Lemonit does not have.
+- The "Neon" text preset is a plain **Glow** — the `NEON GLOW` sample shouted.
+- RNNoise is marked **Built in** instead of offering a Download it never needed.
+- Projects rows say "1 clip · 1 media file" instead of "1 clips".
+
+### Added
+- `npm run test:acceptance` — 31 static checks pinning each cause above, wired
+  into the CI suite list.
+- `docs/audit-1.7.md` and `docs/test-log-1.7.md`, plus before/after screenshots
+  in `docs/shots/audit-1.7/`.
+
+### Known limits
+- Deferred P1 items are listed with reasons in `docs/audit-1.7.md` (mobile
+  control density, home restructuring, top-bar menus, first-run modal gating,
+  accent unification).
+- The reported 1.19:1 caption-preview contrast could not be reproduced against
+  the built app and is left open rather than claimed fixed.
+- Safari/Firefox and GPU render paths were not exercised in this pass.
+
 ## [1.7.0] — 2026-12-12
 
 A correctness pass driven by a live audit of 1.6.0 (`docs/audit.md`): the two
