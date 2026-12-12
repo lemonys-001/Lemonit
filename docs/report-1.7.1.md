@@ -1,5 +1,17 @@
 # Lemonit 1.7.1 — final report
 
+**Shipped:** <https://github.com/lemonys-001/Lemonit/releases/tag/v1.7.1> —
+32 assets, built from `a1fa2ea` on `main`. Pages, Android APK and Release all
+green.
+
+**One thing went wrong on the way, and it is in this report rather than in a
+deleted branch:** the first merge of `main` left conflict markers inside the
+three workflow files. Git auto-merged them without flagging a conflict, so
+nothing reviewed them, and the v1.7.1 tag I cut failed instantly. I retracted
+the tag, fixed the YAML (PR #17), added a gate that walks the tree for conflict
+markers, and re-tagged from the corrected commit. The gate is the lasting part:
+it would have caught the mistake before the tag existed.
+
 Follow-up to the 1.7.0 audit. No features were added. Six P0 defects that made
 the product look broken were found, reproduced, and fixed, together with the
 accessibility problems a real axe run surfaced and one audio bug found while

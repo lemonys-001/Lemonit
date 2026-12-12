@@ -9,6 +9,8 @@ says so instead of claiming a fix.
 | | |
 |---|---|
 | Baseline | `aa19f8c` (v1.7.0, 32 release assets) |
+| Shipped in | **v1.7.1** — <https://github.com/lemonys-001/Lemonit/releases/tag/v1.7.1> (32 assets, CI green) |
+| Merged as | PR #15 → `517956d`, workflow fix PR #17 → `a1fa2ea` |
 | Audited build | `index-f6hOW3rs.js`, served from `dist/` |
 | Branch | `arena/74ef8457-lemonit` |
 | Screenshots | `docs/shots/audit-1.7/` — before = the v1.7.0 build, after = this branch |
