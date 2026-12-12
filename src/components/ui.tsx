@@ -53,7 +53,27 @@ export function Slider(props: {
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="field"><label>{label}</label>{children}</div>;
+  // A bare <label> next to a <select> names nothing: associate them, so the
+  // visible text is the control's accessible name (and clicking it focuses).
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={`${id}-f`}>{label}</label>
+      <ControlLabel.Provider value={{ name: label, id: `${id}-f` }}>{children}</ControlLabel.Provider>
+    </div>
+  );
+}
+
+/** A <select> that names itself from the surrounding Field/InspRow. */
+export function Select({ value, onChange, children, className = 'input' }: {
+  value: string; onChange: (v: string) => void; children: ReactNode; className?: string;
+}) {
+  const ctx = useContext(ControlLabel);
+  return (
+    <select className={className} id={ctx?.id} value={value} onChange={(e) => onChange(e.target.value)}>
+      {children}
+    </select>
+  );
 }
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }) {
