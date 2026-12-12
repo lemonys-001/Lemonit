@@ -187,13 +187,26 @@ export interface ProjectSettings {
   duckDb: number;
 }
 
+export interface Marker {
+  t: number;
+  /** Optional user-visible label, e.g. "Chorus" or "Cut to B-roll". */
+  name?: string;
+  /** Hex colour used on the ruler and the scrub bar. */
+  color?: string;
+}
+
 export interface Project {
   id: string;
   name: string;
   version: 1;
   settings: ProjectSettings;
   tracks: Track[];
-  markers: number[];
+  /**
+   * Timeline markers. Old projects stored bare numbers; `migrateMarkers()` in
+   * lib/markers.ts lifts those into this shape on every load path, so the
+   * version stays 1 and existing .lemonit files keep working.
+   */
+  markers: Marker[];
   createdAt: number;
   updatedAt: number;
 }

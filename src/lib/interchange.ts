@@ -9,6 +9,7 @@
  */
 import type { Asset, Clip, Project, TrackKind } from '../types';
 import { defaultText, makeClip, makeTrack } from './defaults';
+import { migrateMarkers } from './markers';
 import { uid } from './utils';
 import {
   child, childText, children, find, findAll, node, parseXml, xmlDocument, type XmlNode,
@@ -215,8 +216,8 @@ export function toFCP7XML(project: Project, assets: Record<string, Asset>): stri
       node('audio', {}, audioTracks),
     ]),
     ...project.markers.map((m) => node('marker', {}, [
-      node('name', {}, [], `Marker ${Math.round(m * 100) / 100}s`),
-      node('in', {}, [], String(secondsToFrames(m, fps))),
+      node('name', {}, [], m.name || `Marker ${Math.round(m.t * 100) / 100}s`),
+      node('in', {}, [], String(secondsToFrames(m.t, fps))),
       node('out', {}, [], '-1'),
     ])),
   ]);
@@ -843,7 +844,7 @@ export function buildProjectFromTimeline(parsed: ParsedTimeline, assets: Record<
     version: 1,
     settings: { width: parsed.width, height: parsed.height, fps: parsed.fps, background: '#000000', duckDb: -12 },
     tracks,
-    markers: parsed.markers,
+    markers: migrateMarkers(parsed.markers),
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };

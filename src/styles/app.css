@@ -1097,6 +1097,20 @@ html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
 .aspect-menu .ctx-item.active { color: var(--accent); }
 .aspect-ratio-id { font-weight: var(--fw-strong); }
 /* The crowded top bar only has room for the centred pill on wide screens. */
+/* ---------- marker list (Layers panel) ---------- */
+.panel-head-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.panel-head-row .panel-label { margin: 0; }
+.marker-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.marker-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-1); }
+.marker-time { background: var(--surface-3); border: 1px solid var(--border-soft); border-radius: var(--radius-sm); padding: 2px var(--sp-1); color: var(--text-dim); cursor: pointer; }
+.marker-time:hover { border-color: var(--border); color: var(--text); }
+.marker-row .marker-name { min-width: 0; padding: 2px var(--sp-1); }
+.marker-colors { display: flex; gap: 2px; }
+.marker-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.marker-dot.active { border-color: var(--text); }
+.marker-dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.marker-flag.named { box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); }
+
 @media (max-width: 1150px) { .aspect-pill-wrap { display: none; } }
 
 /* ---------- VN-style track-head kind icons ---------- */
@@ -1335,6 +1349,9 @@ html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
   .check-row input[type=checkbox] { width: 22px; height: 22px; }
   .check-row { min-height: var(--tap); align-items: center; }
   .btn { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
+  /* The home screen's four shape cards each end in an "Import media" button
+     that sat at 32px tall — below the floor every other control meets. */
+  .shape-import { min-height: var(--tap); }
   .btn.sm { min-height: var(--tap); min-width: var(--tap); padding: var(--sp-2) var(--sp-3); }
   .icon-btn { width: var(--tap); height: var(--tap); }
   .icon-btn svg { width: 20px; height: 20px; }
@@ -1391,16 +1408,28 @@ html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
   .clip .clip-body { padding-left: var(--sp-3); padding-right: var(--sp-3); }
   .playhead-handle { width: 28px; left: -14px; height: 34px; }
 
-  /* Track head: 4 buttons at 44px need two rows, so the head widens.
+  /* Track head on a phone.
+     Before: 44px name row + 2×2 grid of 44px buttons (88) + a 104px lane =
+     184px per track, so a 390×844 screen showed barely two tracks.
+     The name is a label, not a target, so it only needs one text line; the four
+     buttons keep the full 44px floor in a 2×2 block, and the lanes drop back to
+     their desktop heights (still ≥44px, so a clip body stays tappable). That
+     puts a track at ~108px — three tracks where two used to fit.
      --track-head-w is read by Timeline.tsx to keep the playhead aligned. */
-  :root { --track-head-w: 104px; }
-  .track-head { padding: var(--sp-1); gap: var(--sp-1); justify-content: flex-start; }
-  .track-head .tbtns { display: grid; grid-template-columns: repeat(2, var(--tap)); gap: 2px; }
+  :root { --track-head-w: 112px; }
+  .track-head {
+    padding: 0 var(--sp-1) 0 var(--sp-2);
+    gap: 0;
+    justify-content: flex-start;
+    width: var(--track-head-w);
+  }
+  .track-head .tname { min-height: 0; padding: var(--sp-1) 0; }
+  .track-head .tbtns { display: grid; grid-template-columns: repeat(2, var(--tap)); gap: 0; }
   .track-head .tbtns .icon-btn { width: var(--tap); height: var(--tap); }
   .track-head .tbtns .icon-btn svg { width: 18px; height: 18px; }
-  .track.video .track-lane, .track.overlay .track-lane { height: 104px; }
-  .track.audio .track-lane { height: 104px; }
-  .track.text .track-lane { height: 104px; }
+  .track.video .track-lane, .track.overlay .track-lane { height: 64px; }
+  .track.audio .track-lane { height: 60px; }
+  .track.text .track-lane { height: 56px; }
   .clip .clip-name { font-size: var(--fs-md); }
 
   /* Media card menu is always visible on touch (no hover to reveal it). */

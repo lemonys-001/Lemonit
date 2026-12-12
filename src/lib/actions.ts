@@ -3,6 +3,7 @@ import type { Asset, Clip } from '../types';
 import { useStore } from '../state/store';
 import { makeClip } from './defaults';
 import { repeatClipsInTrack } from './repeat';
+import { findMarkerAt, nextMarkerTime } from './markers';
 import { projectDuration, uid, clamp, errorMessage, formatTime } from './utils';
 import { grabVideoFrame, getMediaURL } from '../engine/media';
 import { putMedia } from '../db';
@@ -348,9 +349,8 @@ export function pasteAtPlayhead(overwrite = false): void {
 /** Jump to the previous / next marker. */
 export function gotoMarker(dir: -1 | 1): void {
   const s = useStore.getState();
-  const ms = [...s.project.markers].sort((a, b) => a - b);
-  if (!ms.length) { s.toast('No markers yet — press Shift+M to add one', 'info'); return; }
-  const next = dir > 0 ? ms.find((m) => m > s.time + 0.01) : [...ms].reverse().find((m) => m < s.time - 0.01);
+  if (!s.project.markers.length) { s.toast('No markers yet — press Shift+M to add one', 'info'); return; }
+  const next = nextMarkerTime(s.project.markers, s.time, dir);
   if (next === undefined) { s.toast(dir > 0 ? 'No marker after the playhead' : 'No marker before the playhead', 'info'); return; }
   s.setTime(next);
 }
@@ -358,9 +358,9 @@ export function gotoMarker(dir: -1 | 1): void {
 export function addMarkerAtPlayhead(): void {
   const s = useStore.getState();
   const t = Math.round(s.time * 1000) / 1000;
-  if (s.project.markers.some((m) => Math.abs(m - t) < 0.01)) { s.removeMarker(t); s.toast('Marker removed', 'info'); return; }
+  if (findMarkerAt(s.project.markers, t)) { s.removeMarker(t); s.toast('Marker removed', 'info'); return; }
   s.addMarker(t);
-  s.toast(`Marker at ${formatTime(t)}`, 'success');
+  s.toast(`Marker at ${formatTime(t)} — rename it in the marker list`, 'success');
 }
 
 /** Solo the track that owns the first selected clip. */

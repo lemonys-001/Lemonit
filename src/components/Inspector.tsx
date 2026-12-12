@@ -1,5 +1,8 @@
 /** Contextual inspector for the selected clip. */
+import { useEffect, useRef, useState } from 'react';
 import { useStore, useSelectedClips } from '../state/store';
+import { getMedia, putMedia } from '../db';
+import { getMediaURL } from '../engine/media';
 import type { Clip, KeyframeProp, CurvePoint, Ease } from '../types';
 import { FILTER_PRESETS, defaultPerspective } from '../lib/defaults';
 import { fontChoices } from '../lib/fonts';
@@ -40,6 +43,18 @@ export function Inspector() {
   if (!clip) return null;
   const asset = clip.assetId ? assets[clip.assetId] : null;
   const isMedia = !!asset && asset.kind !== 'image';
+  // A clip whose IndexedDB blob is gone (cleared storage, another device, a
+  // .lemonit opened without its media) used to render black frames silently.
+  // The Settings tab had a bulk relink; this is the per-clip entry point that
+  // sits where the user is looking.
+  const missingRef = useRef<HTMLInputElement>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (!clip.assetId || !asset || asset.kind === 'lut') { setMissing(false); return () => { alive = false; }; }
+    void getMedia(clip.assetId).then((b) => { if (alive) setMissing(!b || b.size === 0); }).catch(() => { if (alive) setMissing(true); });
+    return () => { alive = false; };
+  }, [clip.assetId, asset]);
   const isVideo = asset?.kind === 'video';
   const update = (patch: Partial<Clip>, history = true) => useStore.getState().updateClip(clip.id, patch, history);
   const updateColor = (patch: Partial<Clip['color']>, history = true) => useStore.getState().updateClipColor(clip.id, patch, history);
@@ -58,6 +73,27 @@ export function Inspector() {
         <button className="icon-btn" onClick={() => setUI({ inspectorOpen: false })} title="Hide inspector" aria-label="Hide inspector">✕</button>
       </div>
       <div className="inspector-body">
+        {missing && (
+          <div className="warn-box" role="alert" style={{ marginBottom: 8 }}>
+            <b>Media missing</b>
+            <p className="small" style={{ margin: '4px 0' }}>
+              {asset ? `“${asset.name}” is not stored on this device.` : 'This clip has no media.'} Re-link the
+              file and every clip using it is fixed at once.
+            </p>
+            <input ref={missingRef} type="file" hidden accept="video/*,audio/*,image/*"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file || !clip.assetId) return;
+                await putMedia(clip.assetId, file);
+                useStore.getState().updateAsset(clip.assetId, { size: file.size, mime: file.type || asset?.mime || '' });
+                await getMediaURL(clip.assetId).catch(() => undefined);
+                setMissing(false);
+                useStore.getState().toast(`Re-linked ${file.name}`, 'success');
+              }} />
+            <button className="btn sm" onClick={() => missingRef.current?.click()}>Re-link file…</button>
+          </div>
+        )}
         {/* quick actions */}
         <div className="row" style={{ gap: 4, marginBottom: 8, flexWrap: 'wrap' }}>
           <button className="btn sm ghost" onClick={splitAtPlayhead} title="Split" aria-label="Split at playhead"><IconSplit style={{ width: 14, height: 14 }} /></button>

@@ -7,7 +7,7 @@
  *    otherwise an FFmpeg-side audio graph.
  */
 import type { Asset, ExportSettings, Project } from '../types';
-import { buildFFmpegGraph, extForAsset } from './exportGraph';
+import { buildFFmpegGraph, extForAsset, inputsToWrite } from './exportGraph';
 import { getFFmpeg, execFFmpeg, ffWrite, ffReadBlob, ffCleanup, terminateFFmpeg, ffmpegLogTail } from './ffmpeg';
 import { renderTimelineAudio, clearAudioCache, type AudioRenderResult } from './audioRender';
 import { ExportFrameSource } from './frameSource';
@@ -25,7 +25,7 @@ import { buildProvenance, provenanceLine } from '../lib/aiLabel';
 // Canonical app version: the Vite define in the browser bundle, with a literal
 // fallback for Node test bundles (where the define is absent). Keep the fallback
 // in sync with package.json on release.
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.6.0';
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.7.0';
 
 /** WebCodecs codec strings per container choice. */
 export function webCodecsCodec(format: ExportFormatId): { container: 'mp4' | 'webm'; codec: string; muxer: 'avc' | 'V_VP8' | 'V_VP9' | 'V_AV1' } {
@@ -52,7 +52,13 @@ export interface ExportRequest {
   signal?: AbortSignal;
 }
 
-export interface ExportResult { blob: Blob; filename: string; engine: string }
+export interface ExportResult {
+  blob: Blob;
+  filename: string;
+  engine: string;
+  /** Non-fatal caveat about the produced file (e.g. it is silent). */
+  warning?: string;
+}
 
 export function computeExportDims(project: Project, settings: ExportSettings): { width: number; height: number } {
   let ar = project.settings.width / project.settings.height;
@@ -72,17 +78,37 @@ export function computeExportDims(project: Project, settings: ExportSettings): {
   return { width: clamp(w, 16, 7680), height: clamp(h, 16, 7680) };
 }
 
+export interface WebCodecsCaps {
+  /** Video encoder config accepted at this size/bitrate/fps. */
+  video: boolean;
+  /** Audio encoder config accepted (AAC for MP4, Opus for WebM). */
+  audio: boolean;
+}
+
+/** What the WebCodecs path can actually do here — video and audio separately. */
+export async function webCodecsCaps(
+  format: ExportFormatId, width: number, height: number, bitrate: number, fps: number,
+): Promise<WebCodecsCaps> {
+  if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') return { video: false, audio: false };
+  const vcodec = format === 'mp4' ? 'avc1.42003e' : 'vp8';
+  const acodec = format === 'mp4' ? 'mp4a.40.2' : 'opus';
+  const [v, a] = await Promise.all([
+    VideoEncoder.isConfigSupported({ codec: vcodec, width, height, bitrate, framerate: fps })
+      .then((r) => !!r.supported).catch(() => false),
+    AudioEncoder.isConfigSupported({ codec: acodec, sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 })
+      .then((r) => !!r.supported).catch(() => false),
+  ]);
+  return { video: v, audio: a };
+}
+
+/**
+ * A bare boolean is what old callers used: "can this container encode *sound*?".
+ * A video-only WebCodecs path is not a substitute for FFmpeg when the timeline
+ * has audio, so the combined answer keeps that meaning.
+ */
 export async function webCodecsSupport(format: ExportFormatId, width: number, height: number, bitrate: number, fps: number): Promise<boolean> {
-  if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') return false;
-  try {
-    const vcodec = format === 'mp4' ? 'avc1.42003e' : 'vp8';
-    const acodec = format === 'mp4' ? 'mp4a.40.2' : 'opus';
-    const v = await VideoEncoder.isConfigSupported({ codec: vcodec, width, height, bitrate, framerate: fps });
-    const a = await AudioEncoder.isConfigSupported({ codec: acodec, sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 });
-    return !!(v.supported && a.supported);
-  } catch {
-    return false;
-  }
+  const caps = await webCodecsCaps(format, width, height, bitrate, fps);
+  return caps.video && caps.audio;
 }
 
 function checkAbort(signal?: AbortSignal) {
@@ -136,10 +162,29 @@ export async function exportProject(req: ExportRequest): Promise<ExportResult> {
   const isVideoContainer = settings.format === 'mp4' || settings.format === 'webm'
     || settings.format === 'webm-vp9' || settings.format === 'mp4-av1';
   let useWebCodecs = false;
+  // Set when the WebCodecs path runs but cannot carry sound, so the caller can
+  // tell the user instead of calling a silent file a success.
+  let silentNote: string | null = null;
   if (isVideoContainer) {
-    if (settings.engine === 'webcodecs') useWebCodecs = true;
-    else if (settings.engine === 'auto') useWebCodecs = await webCodecsSupport(settings.format, width, height, bitrate, fps);
-    else if (settings.format === 'mp4-av1' || settings.format === 'webm-vp9') {
+    if (settings.engine === 'webcodecs') {
+      useWebCodecs = true;
+      // Explicit choice wins, but say what will be missing.
+      const caps = await webCodecsCaps(settings.format, width, height, bitrate, fps);
+      if (hasAudioClips && !caps.audio) {
+        silentNote = 'WebCodecs encoder has no audio support in this browser — the file is silent. Choose FFmpeg for sound.';
+        onProgress('WebCodecs will export video only — no audio encoder', 0.05);
+      }
+    } else if (settings.engine === 'auto') {
+      const caps = await webCodecsCaps(settings.format, width, height, bitrate, fps);
+      // Video-only WebCodecs is a downgrade when there is audio to carry.
+      useWebCodecs = caps.video && (caps.audio || !hasAudioClips);
+      if (useWebCodecs && caps.video && !caps.audio) {
+        silentNote = 'This browser has no WebCodecs audio encoder — the MP4 is silent. Choose FFmpeg for sound.';
+      }
+      if (!useWebCodecs && caps.video && !caps.audio && hasAudioClips) {
+        onProgress('WebCodecs cannot encode audio here — using FFmpeg so the sound is kept', 0.06);
+      }
+    } else if (settings.format === 'mp4-av1' || settings.format === 'webm-vp9') {
       // These codecs only exist in WebCodecs for this build; say so instead of
       // silently producing a different codec than the user picked.
       onProgress('AV1/VP9 need WebCodecs; using FFmpeg fallback', 0.08);
@@ -149,12 +194,21 @@ export async function exportProject(req: ExportRequest): Promise<ExportResult> {
   if (useWebCodecs && isVideoContainer) {
     try {
       onProgress('Preparing frames', 0.02);
-      const audio = hasAudioClips
+      const caps = await webCodecsCaps(settings.format, width, height, bitrate, fps);
+      const audio = hasAudioClips && caps.audio
         ? await renderTimelineAudio(project, assets, rangeStart, duration, (p) => onProgress('Rendering audio', 0.02 + p * 0.1))
         : null;
+      if (hasAudioClips && !caps.audio) {
+        silentNote ??= 'This browser has no WebCodecs audio encoder — the file is silent. Choose FFmpeg for sound.';
+      }
       const blob = await runWebCodecsExport(req, { width, height }, audio);
       const container = webCodecsCodec(settings.format).container;
-      return { blob, filename: `${baseName}.${container}`, engine: `WebCodecs (GPU) · ${webCodecsCodec(settings.format).codec}` };
+      return {
+        blob,
+        filename: `${baseName}.${container}`,
+        engine: `WebCodecs (GPU) · ${webCodecsCodec(settings.format).codec}${silentNote ? ' · silent' : ''}`,
+        warning: silentNote ?? undefined,
+      };
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw e;
       console.warn('WebCodecs export failed, falling back to FFmpeg:', e);
@@ -307,10 +361,15 @@ async function runFFmpegExport(req: ExportRequest, dims: { width: number; height
     });
 
     // ---- write media inputs ----
+    //
+    // Every graph input that points at an asset must be written, whatever its
+    // `kind`. Stills used to be tagged `'image'` while this loop only handled
+    // `'media'`, so a still on the timeline produced
+    // "media_…png: No such file or directory" and the whole export died.
     onProgress('Loading media', 0.16);
-    for (const inp of graph.inputs) {
+    for (const inp of inputsToWrite(graph.inputs)) {
       checkAbort(signal);
-      if (inp.kind === 'media' && inp.assetId) {
+      if (inp.assetId) {
         const asset = assets[inp.assetId];
         if (!asset) continue;
         if (asset.kind === 'lut') {

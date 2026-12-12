@@ -62,7 +62,7 @@ const FOCUSABLE =
  * keep Tab/Shift+Tab cycling within the dialog, close on Escape, and return
  * focus to whatever opened it on unmount.
  */
-function useDialog(ref: React.RefObject<HTMLElement>, onClose: () => void) {
+export function useDialog(ref: React.RefObject<HTMLElement>, onClose: () => void) {
   useEffect(() => {
     const root = ref.current;
     const opener = document.activeElement as HTMLElement | null;
