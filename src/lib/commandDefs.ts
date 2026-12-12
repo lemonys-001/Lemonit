@@ -9,7 +9,7 @@ import {
   splitAtPlayhead, razorAllTracks, reverseSelected, setSelectedSpeed,
   trimStartToPlayhead, trimEndToPlayhead, rippleTrimToPlayhead, copySelected,
   pasteAtPlayhead, addMarkerAtPlayhead, gotoMarker, soloSelectedTrack,
-  selectAll, detachAudio, totalDuration, repeatSelected,
+  selectAll, detachAudio, totalDuration, repeatSelected, freezeFrameAtPlayhead, slipSelected,
 } from './actions';
 import { fitPatch, fillPatch } from './frameFit';
 import { applyLayout, clearLayout } from './layoutActions';
@@ -73,6 +73,7 @@ export function installCommands(): void {
   add({ id: 'edit.cut', title: 'Cut selected clips', category: 'Edit', shortcut: 'Ctrl+X', available: hasSelection, run: () => copySelected(true) });
   add({ id: 'edit.paste', title: 'Paste at playhead', category: 'Edit', shortcut: 'Ctrl+V', run: () => pasteAtPlayhead(false) });
   add({ id: 'edit.selectAll', title: 'Select all clips', category: 'Edit', shortcut: 'Ctrl+A', run: () => selectAll() });
+  add({ id: 'edit.pasteOverwrite', title: 'Paste and overwrite', category: 'Edit', shortcut: 'Ctrl+Shift+V', keywords: ['stamp', 'insert'], run: () => pasteAtPlayhead(true) });
   add({ id: 'edit.trimStart', title: 'Trim start to playhead', category: 'Edit', shortcut: 'I', available: hasSelection, run: () => trimStartToPlayhead() });
   add({ id: 'edit.trimEnd', title: 'Trim end to playhead', category: 'Edit', shortcut: 'O', available: hasSelection, run: () => trimEndToPlayhead() });
   add({ id: 'edit.rippleStart', title: 'Ripple trim start to playhead', category: 'Edit', shortcut: 'Q', available: hasSelection, run: () => rippleTrimToPlayhead('start') });
@@ -98,6 +99,8 @@ export function installCommands(): void {
   }
 
   // ---- History ----
+  add({ id: 'app.palette', title: 'Command palette', category: 'App', shortcut: 'Ctrl+K', keywords: ['search', 'commands'], run: () => s().setUI({ showPalette: !s().ui.showPalette }) });
+  add({ id: 'app.settings', title: 'Settings', category: 'App', shortcut: 'Ctrl+,', run: () => s().setUI({ showSettings: !s().ui.showSettings }) });
   add({ id: 'history.undo', title: 'Undo', category: 'History', shortcut: 'Ctrl+Z', run: () => s().undo() });
   add({ id: 'history.redo', title: 'Redo', category: 'History', shortcut: 'Ctrl+Y', run: () => s().redo() });
 
@@ -115,6 +118,20 @@ export function installCommands(): void {
   add({ id: 'view.maskTool', title: 'Mask tool on the preview', category: 'View', shortcut: 'Alt+M', available: hasSelection, run: () => s().setUI({ stageTool: 'mask' }) });
   add({ id: 'view.drawTool', title: 'Draw on the preview', category: 'View', shortcut: 'B', run: () => s().setUI({ stageTool: 'draw', tab: 'draw' }) });
   add({ id: 'view.selectTool', title: 'Leave the stage tool', category: 'View', shortcut: 'Esc', run: () => s().setUI({ stageTool: 'select' }) });
+
+  // ---- Native-keyboard actions that used to be unreachable from Settings ----
+  // These keys were handled inside useKeyboard with no registry entry, so the
+  // help sheet listed them but Settings could not rebind them (and a custom
+  // binding had nothing to dispatch). They now live here too.
+  add({ id: 'play.frameBack', title: 'Step back one frame', category: 'Playback', shortcut: 'ArrowLeft', keywords: ['step', 'previous frame'], run: () => s().setTime(Math.max(0, s().time - 1 / s().project.settings.fps)) });
+  add({ id: 'play.frameForward', title: 'Step forward one frame', category: 'Playback', shortcut: 'ArrowRight', keywords: ['step', 'next frame'], run: () => s().setTime(Math.min(totalDuration(), s().time + 1 / s().project.settings.fps)) });
+  add({ id: 'view.zoomIn', title: 'Zoom timeline in', category: 'View', shortcut: '+', keywords: ['scale', 'magnify'], run: () => s().setZoom(s().zoom * 1.25) });
+  add({ id: 'view.zoomOut', title: 'Zoom timeline out', category: 'View', shortcut: '-', keywords: ['scale', 'shrink'], run: () => s().setZoom(s().zoom / 1.25) });
+  add({ id: 'edit.freezeFrame', title: 'Freeze frame at playhead', category: 'Edit', shortcut: 'F', available: hasSelection, run: () => freezeFrameAtPlayhead() });
+  add({ id: 'play.shuttleStop', title: 'Stop shuttle', category: 'Playback', shortcut: 'K', keywords: ['pause', 'jkl'], run: () => s().setPlaying(false) });
+  add({ id: 'view.goto', title: 'Go to timecode', category: 'View', shortcut: 'G', keywords: ['seek', 'jump', 'time'], run: () => s().setUI({ showGoto: true }) });
+  add({ id: 'edit.slipBack', title: 'Slip source back one frame', category: 'Edit', shortcut: ',', available: hasSelection, run: () => slipSelected(-1 / s().project.settings.fps) });
+  add({ id: 'edit.slipForward', title: 'Slip source forward one frame', category: 'Edit', shortcut: '.', available: hasSelection, run: () => slipSelected(1 / s().project.settings.fps) });
 
   // ---- Layouts ----
   for (const l of LAYOUTS) {

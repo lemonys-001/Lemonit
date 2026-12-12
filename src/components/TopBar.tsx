@@ -3,7 +3,7 @@ import { useStore } from '../state/store';
 import { usePhotoStore } from '../state/photoStore';
 import { isNativeApp } from '../lib/appUpdate';
 import { promptInstall, useInstallPrompt } from '../hooks/useInstallPrompt';
-import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook, IconVideo, IconPhoto, IconGrid, IconHome } from './Icons';
+import { IconUndo, IconRedo, IconSun, IconMoon, IconFolder, IconChip, IconKeyboard, IconInstall, IconExport, IconLemon, IconBook, IconVideo, IconPhoto, IconGrid, IconHome, IconSettings } from './Icons';
 import { AspectPill } from './AspectPill';
 
 /**
@@ -104,6 +104,9 @@ export function TopBar() {
         <button className="icon-btn" onClick={() => setUI({ showProjects: true })} title="Projects" aria-label="Projects"><IconFolder /></button>
         <button className="icon-btn" onClick={() => setUI({ showModelManager: true })} title="AI models" aria-label="AI models"><IconChip /></button>
         <button className="icon-btn" onClick={() => setUI({ showShortcuts: true })} title="Shortcuts (?)" aria-label="Keyboard shortcuts"><IconKeyboard /></button>
+        {/* Settings lives in the More sheet below 860px; above it, this gear is
+            the pointer entry point (Ctrl+, always works). */}
+        <button className="icon-btn" onClick={() => setUI({ showSettings: true })} title="Settings (Ctrl+,)" aria-label="Settings"><IconSettings /></button>
         <button className="icon-btn" onClick={openDocs} title="Documentation" aria-label="Documentation"><IconBook /></button>
       </div>
       <button className="icon-btn hide-mobile" onClick={toggleTheme} title="Toggle theme"

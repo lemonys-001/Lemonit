@@ -28,7 +28,7 @@ const SHORTCUTS: [string, string][] = [
   ['Shift + D', 'Auto-key — canvas edits record keyframes'],
   ['Alt + [ / ]', 'Previous / next keyframe of the selected clip'],
   ['Drag a keyframe diamond', 'Retime it on the timeline (click jumps to it)'],
-  ['Esc', 'Leave the crop / mask / draw tool'],
+  ['Esc', 'Leave the crop / mask / draw tool, deselect, close'],
   ['Shift + M', 'Add or remove a marker at the playhead'],
   ['[ / ]', 'Previous / next marker'],
   ['Alt + S', 'Solo the selected clip’s track'],
@@ -48,7 +48,6 @@ const SHORTCUTS: [string, string][] = [
   ['F', 'Freeze frame'],
   ['R', 'Reverse clip'],
   ['M', 'Mute clip track'],
-  ['Esc', 'Deselect / close'],
   ['?', 'This help'],
 ];
 

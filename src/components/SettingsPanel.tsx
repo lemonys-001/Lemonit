@@ -13,7 +13,9 @@ import {
 } from '../lib/dataSafety';
 import { saveSafetyPrefs } from '../lib/deviceProfile';
 import { applyPrefs, buildBugReport, crashReportFields, loadPrefs, neverSent, savePrefs, REPO_URL, SPONSORS_URL, type Prefs } from '../lib/prefs';
-import { BINDINGS, bindingRows, keymapConflicts, loadKeymap, normalizeCombo, resetKeymap, saveKeymap, type Keymap } from '../lib/keymap';
+import { useCallback, useRef } from 'react';
+import { useDialog } from './ui';
+import { BINDINGS, bindingGroups, bindingRows, keymapConflicts, loadKeymap, normalizeCombo, resetKeymap, saveKeymap, type Keymap } from '../lib/keymap';
 import { LOCALES, getLocale, setLocale, t, translationCoverage, formatDate, formatBytesLocalized } from '../lib/i18n';
 import { errorMessage, formatBytes } from '../lib/utils';
 import { getMediaURL } from '../engine/media';
@@ -43,6 +45,15 @@ export function SettingsPanel() {
   const toggleTheme = useStore((s) => s.toggleTheme);
   const safety = useStore((s) => s.safety);
   const [tab, setTab] = useState<TabId>((loadPrefs().settingsTab as TabId) || 'general');
+  // Settings is a hand-rolled dialog, so it needs the shared behaviour that
+  // Modal gets for free: Escape closes, Tab stays inside, focus returns to the
+  // gear/ctrl+, opener. Without this, Escape did nothing (reproduced).
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Keep the close handler stable: useDialog captures the opener on mount, and a
+  // new handler identity on every render re-ran the effect, losing the opener
+  // so Escape dropped focus on <body> instead of returning it to the gear.
+  const closeSettings = useCallback(() => setUI({ showSettings: false }), [setUI]);
+  useDialog(open ? panelRef : { current: null }, closeSettings);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs());
   const [report, setReport] = useState<CacheReport | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]);
@@ -139,7 +150,7 @@ export function SettingsPanel() {
 
   return (
     <div className="modal-scrim" role="presentation" onClick={() => setUI({ showSettings: false })}>
-      <div className="modal settings-modal" role="dialog" aria-modal="true" aria-label={t('settings.title')} onClick={(e) => e.stopPropagation()}>
+      <div className="modal settings-modal" role="dialog" aria-modal="true" aria-label={t('settings.title')} ref={panelRef} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{t('settings.title')}</h2>
           <button className="icon-btn" aria-label={t('common.close')} onClick={() => setUI({ showSettings: false })}><IconClose /></button>
@@ -338,7 +349,9 @@ export function SettingsPanel() {
                     {conflicts.map((c) => <p key={c.combo} className="small">{c.combo}: {c.actions.join(', ')}</p>)}
                   </div>
                 )}
-                {['Playback', 'Editing', 'History', 'View', 'Project', 'App'].map((group) => (
+                {/* Render the groups the registry actually declares, so a new
+                    action can never be silently missing from this list. */}
+                {bindingGroups().map((group) => (
                   <div key={group}>
                     <div className="panel-label" style={{ marginTop: 10 }}>{group}</div>
                     {bindingRows(keymap).filter((b) => b.group === group).map((b) => (
