@@ -103,12 +103,17 @@ ok('the slider gets a 44px hit area', /\.slider\s*\{[^}]*height:\s*var\(--tap\)/
 ok('the slider thumb grows for touch', /slider-thumb\s*\{[^}]*width:\s*28px/.test(coarseBlock));
 ok('trim handles widen for touch', /\.clip \.trim-handle\s*\{[^}]*width:\s*var\(--tap\)/.test(coarseBlock));
 ok('the toggle box itself is 44px (not just a pseudo-element pad)', /\.toggle\s*\{[^}]*width:\s*var\(--tap\)[^}]*height:\s*var\(--tap\)/.test(coarseBlock));
-// The head must be wide enough for its 2×44px button grid (plus padding), so a
-// narrower phone layout cannot silently squash the touch targets again.
+// The head is one 44px tall row: the name plus three or four 44px buttons that
+// sit side by side. Wide enough for all four targets, narrow enough to leave a
+// usable lane on a 390px phone (a 390px screen with a 244px head left only
+// 146px of lane, so the head must stop well short of half the screen).
 {
   const headW = Number((coarseBlock.match(/--track-head-w:\s*(\d+)px/) || [])[1] || 0);
-  ok('the track head fits two 44px button columns', headW >= 2 * 44 + 16, `--track-head-w is ${headW}px`);
-  ok('the track head stays inside a 390px phone', headW <= 140, `--track-head-w is ${headW}px`);
+  ok('the track head fits four 44px buttons in one row', headW >= 4 * 44, `--track-head-w is ${headW}px`);
+  ok('the head still leaves over half a 390px phone for the lane', headW <= 234, `--track-head-w is ${headW}px`);
+  const headRule = (coarseBlock.match(/\.track-head\s*\{([^}]*)\}/) || [])[1] || '';
+  ok('the head is a single 44px row, not a stack',
+    /flex-direction:\s*row/.test(headRule) && /height:\s*(var\(--tap\)|44px)/.test(headRule), headRule.slice(0, 60));
 }
 ok('the media grid stays at 2 columns on mobile', !/\.media-grid\s*\{[^}]*repeat\(3/.test(css));
 

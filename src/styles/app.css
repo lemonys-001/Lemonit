@@ -1408,23 +1408,28 @@ html[dir="rtl"] .warn-box ul { margin-left: 0; margin-right: var(--sp-3); }
   .clip .clip-body { padding-left: var(--sp-3); padding-right: var(--sp-3); }
   .playhead-handle { width: 28px; left: -14px; height: 34px; }
 
-  /* Track head on a phone.
-     Before: 44px name row + 2×2 grid of 44px buttons (88) + a 104px lane =
-     184px per track, so a 390×844 screen showed barely two tracks.
-     The name is a label, not a target, so it only needs one text line; the four
-     buttons keep the full 44px floor in a 2×2 block, and the lanes drop back to
-     their desktop heights (still ≥44px, so a clip body stays tappable). That
-     puts a track at ~108px — three tracks where two used to fit.
-     --track-head-w is read by Timeline.tsx to keep the playhead aligned. */
-  :root { --track-head-w: 112px; }
+  /* Track head on a phone — one row, 44px tall.
+     The head is a label plus four buttons. Stacked vertically (the desktop
+     arrangement) that is a 44px name row under a 2×2 grid of 44px buttons:
+     118px, and it — not the lane — was what made a track tall. Measured at
+     390×844 the old build had 104px lanes but 119px tracks, so four tracks
+     needed two screens. Laying the head out as a single 44px row (name on the
+     left, the four tap targets on the right, all still 44×44) plus a 64px lane
+     gives a 113px track and lets the timeline show a third lane without
+     scrolling. --track-head-w is read by Timeline.tsx to keep the playhead
+     aligned, so it grows to fit the row. */
+  :root { --track-head-w: 232px; }
   .track-head {
-    padding: 0 var(--sp-1) 0 var(--sp-2);
+    flex-direction: row;
+    align-items: center;
+    height: 44px;
+    padding: 0 0 0 var(--sp-2);
     gap: 0;
-    justify-content: flex-start;
+    justify-content: space-between;
     width: var(--track-head-w);
   }
-  .track-head .tname { min-height: 0; padding: var(--sp-1) 0; }
-  .track-head .tbtns { display: grid; grid-template-columns: repeat(2, var(--tap)); gap: 0; }
+  .track-head .tname { min-height: 0; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track-head .tbtns { display: flex; flex-wrap: nowrap; gap: 0; }
   .track-head .tbtns .icon-btn { width: var(--tap); height: var(--tap); }
   .track-head .tbtns .icon-btn svg { width: 18px; height: 18px; }
   .track.video .track-lane, .track.overlay .track-lane { height: 64px; }
