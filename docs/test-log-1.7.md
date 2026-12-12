@@ -41,6 +41,7 @@ Headless Chromium (`@sparticuz/chromium`, `tmp-test/harness.mjs`), 1440×900 and
 | `tmp-test/verify-mp4-inspector.mjs` | MP4 keeps visual + audio controls | **PASS** |
 | `tmp-test/unit-hasaudio.mjs` | container audio-track parser on real files | mp4 → `true`, silent webm → `false` |
 | `tmp-test/verify-no-regress.mjs` | the audit's "do not regress" list | **failures: none** |
+| `tmp-test/axe-audit.mjs` | axe-core 4.10.2, five surfaces, WCAG 2.0/2.1 AA | **0 violations, 0 critical** |
 
 ### Do-not-regress run (`verify-no-regress.mjs`)
 
@@ -73,6 +74,20 @@ Headless Chromium (`@sparticuz/chromium`, `tmp-test/harness.mjs`), 1440×900 and
 | Clean reload | recovery banner shown | no banner |
 | Killed tab | — | banner + restore works |
 | Console errors | 0 | 0 |
+
+### axe run (not a project dependency)
+
+axe-core was fetched with `npm pack axe-core@4.10.2` into `/tmp` and read from
+there by `tmp-test/axe-audit.mjs`. Nothing was added to `package.json`, so the
+app's dependency-free promise is intact.
+
+| Surface | Before | After |
+|---|---|---|
+| home (first run) | 0 | 0 |
+| editor | 0 | 0 |
+| editor + clip selected | 3 (2 critical) | **0** |
+| Text panel | 4 (2 critical) | **0** |
+| Export panel | 3 (2 critical) | **0** |
 
 ### Screenshots
 

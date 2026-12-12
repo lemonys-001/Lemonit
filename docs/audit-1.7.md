@@ -143,19 +143,47 @@ steps in the **Repro** column. Probe scripts used are listed in
 
 ## Accessibility
 
-| Check | Result |
-|---|---|
-| Slider names | **0** unlabelled `input[type=range]`/`select` on Export (was ~48 app-wide); `InspRow`/`Field` now use `htmlFor` + `aria-valuetext` |
-| Tab order | 40 distinct stops in 40 presses from body; Shift+Tab reverses |
-| Dialog focus | Confirmation takes focus on Cancel, Escape restores the opener |
-| Contrast | `test:a11y` 190/190 (AA tokens, one focus ring, 44 px targets) |
-| Mobile | no horizontal overflow at 390; Settings and Export CTA inside the viewport |
+Real axe-core 4.10.2 run (WCAG 2.0/2.1 A+AA) on five surfaces —
+**home, editor, editor + clip selected, Text panel, Export panel** — at
+1440×900 against the built app. axe was **not** added to `package.json`; the
+bundle was read from outside the tree for the run.
 
-Not re-verified this pass: the report's claim that the caption preview sits at
-**1.19:1** contrast. I could not reproduce that measurement against the built
-app, so I am not claiming a fix either way — it stays open.
+| Surface | Before | After |
+|---|---|---|
+| Home (first run) | 0 | 0 |
+| Editor | 0 | 0 |
+| Editor + clip selected | 3 (2 critical) | **0** |
+| Text panel | 4 (2 critical) | **0** |
+| Export panel | 3 (2 critical) | **0** |
+| **Total critical** | **6** | **0** |
 
----
+### What axe found that the static checks missed
+
+| Rule | Impact | Cause | Fix |
+|---|---|---|---|
+| `button-name` | critical | `Toggle` rendered `role="switch"` with no name when the caller omitted `label` | falls back to the surrounding `InspRow` label, like `Slider`/`Select` |
+| `select-name` | critical | three inspector `<select>`s (Font, Blend, crop Ratio) had no accessible name | all use the `Select` primitive, which inherits the row label |
+| `nested-interactive` | serious | media cards and timeline clips were `role="button"` while containing real buttons | `role="group"`; still focusable, still keyboard-activatable, selection via `aria-current` |
+| `color-contrast` | serious | **the reported 1.19:1** | see below |
+
+### The 1.19:1 caption contrast — finally located
+
+The original report said the caption preview sat at 1.19:1 and I first wrote
+that I could not reproduce it. axe found it: **1.19:1 was the Caption preset's
+_text outline_**, `#000000` on `rgb(24,25,29)`, not the fill. The black stroke
+was what made `#ffe23d` legible, and a stroke that dark is unreadable on its
+own. Fixed by lightening the outline rather than the type:
+
+| Preset | Was | Now | Ratio on the panel |
+|---|---|---|---|
+| Caption outline | `#000000` | `#a08400` | 1.19 → **4.85** |
+| Glow outline | `#3a2a00` | `#c4a600` | 1.31 → **7.65** |
+| Lower third | white on yellow bar | dark `#141519` on the same bar | 1.71 → **12.2** |
+
+Other accessibility checks: 40 distinct Tab stops in 40 presses from the body,
+Shift+Tab reverses, the confirmation takes focus on Cancel and Escape restores
+the opener, 0 unlabelled ranges/selects on Export (was 12), no horizontal
+overflow at 390px, and `test:a11y` 190/190.
 
 ## What I did not do
 
