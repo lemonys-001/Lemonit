@@ -63,11 +63,7 @@ jobs:
 
       - name: Test app logic + update checker
         run: |
-<<<<<<< HEAD
           node scripts/ci-test.mjs store gizmo export shortcuts markers media-probe editing create grade sync local queue formats safety licenses plugins polish features photo update native gpu a11y acceptance
-=======
-          node scripts/ci-test.mjs store gizmo export shortcuts markers media-probe editing create grade sync local queue formats safety licenses plugins polish features photo update native gpu a11y
->>>>>>> origin/main
 
       - name: Build web app + docs + sync into Android
         run: |
