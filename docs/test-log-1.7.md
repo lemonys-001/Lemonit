@@ -40,6 +40,20 @@ Headless Chromium (`@sparticuz/chromium`, `tmp-test/harness.mjs`), 1440×900 and
 | `tmp-test/verify-p05-p06-mobile.mjs` | #5 audio sections, #6 labels, mobile overflow/Settings/CTA | **failures: none** |
 | `tmp-test/verify-mp4-inspector.mjs` | MP4 keeps visual + audio controls | **PASS** |
 | `tmp-test/unit-hasaudio.mjs` | container audio-track parser on real files | mp4 → `true`, silent webm → `false` |
+| `tmp-test/verify-no-regress.mjs` | the audit's "do not regress" list | **failures: none** |
+
+### Do-not-regress run (`verify-no-regress.mjs`)
+
+| Behaviour | Result |
+|---|---|
+| Import a video and land it on the timeline | PASS (1 clip) |
+| Copy / paste at the playhead | PASS (1 → 2 clips) |
+| Shift+M adds a marker | PASS (0 → 1) |
+| J / K / L shuttle | PASS, no error |
+| Shift-click multi-select | PASS |
+| Add a text clip | PASS |
+| Console errors | **0** |
+| Page errors | **0** |
 
 ### Measured before → after
 
