@@ -11,6 +11,7 @@ import { putLut, getLut } from '../db-lut';
 import { useStore } from '../state/store';
 import { uid, downloadBlob } from '../lib/utils';
 import { srtTime } from '../lib/defaults';
+import { migrateMarkers } from '../lib/markers';
 import { extForAsset } from './exportGraph';
 
 export async function exportProjectFile(withMedia: boolean): Promise<Blob> {
@@ -61,6 +62,9 @@ export async function importProjectFile(file: File): Promise<void> {
     assets: (Asset & { file: string | null })[];
   };
   if (!manifest.project?.tracks) throw new Error('Invalid project data');
+  // Older .lemonit files stored markers as bare numbers; lift them now so the
+  // in-memory model only ever sees the current shape.
+  manifest.project.markers = migrateMarkers(manifest.project.markers);
 
   const { loadProjectData, toast } = useStore.getState();
   // Remap ids to avoid collisions with existing library assets.

@@ -9,6 +9,7 @@ import type { Clip, Track } from '../types';
 import { clamp, formatTime, projectDuration } from '../lib/utils';
 import { keyTimes } from '../lib/keyframeNav';
 import { resolveStart } from '../lib/overlap';
+import { markerLabel, migrateMarkers } from '../lib/markers';
 import { addAssetToTimeline, splitAtPlayhead } from '../lib/actions';
 import { TRANSITIONS } from '../lib/defaults';
 import { importFiles } from '../engine/media';
@@ -70,7 +71,7 @@ export function Timeline() {
 
   // ---- snapping helpers ----
   const snapPoints = useMemo(() => {
-    const pts = [0, time, ...project.markers];
+    const pts = [0, time, ...project.markers.map((m) => m.t)];
     for (const t of project.tracks) for (const c of t.clips) { pts.push(c.start, c.start + c.duration); }
     return pts;
   }, [project, time]);
@@ -292,14 +293,15 @@ export function Timeline() {
             <RulerTicks zoom={zoom} width={innerWidth} duration={duration} />
             {project.markers.map((m) => (
               <button
-                key={m}
-                className="marker-flag"
-                style={{ left: HEAD_W + m * zoom }}
-                title={`Marker ${formatTime(m)} — click to jump, right-click to remove`}
-                aria-label={`Marker at ${formatTime(m)}`}
+                key={m.t}
+                className={`marker-flag${m.name ? ' named' : ''}`}
+                style={{ left: HEAD_W + m.t * zoom, ...(m.color ? { background: m.color } : {}) }}
+                title={`${markerLabel(m, (t) => formatTime(t))} — click to jump, right-click to remove`}
+                aria-label={markerLabel(m, (t) => formatTime(t))}
+                data-marker-t={m.t}
                 onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => { e.stopPropagation(); useStore.getState().setTime(m); }}
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); useStore.getState().removeMarker(m); }}
+                onClick={(e) => { e.stopPropagation(); useStore.getState().setTime(m.t); }}
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); useStore.getState().removeMarker(m.t); }}
               />
             ))}
           </div>

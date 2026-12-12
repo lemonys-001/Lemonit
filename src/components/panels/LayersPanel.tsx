@@ -8,6 +8,8 @@ import { applyLayout, clearLayout } from '../../lib/layoutActions';
 import { useStore } from '../../state/store';
 import { allLayerRows, layerLabel, layerKind } from '../../lib/layers';
 import { formatTime } from '../../lib/utils';
+import { MARKER_COLORS } from '../../lib/markers';
+import { addMarkerAtPlayhead } from '../../lib/actions';
 import { EmptyHint } from '../ui';
 import {
   IconLayers, IconEye, IconEyeOff, IconLock, IconUnlock, IconArrowUp, IconArrowDown,
@@ -119,6 +121,45 @@ export function LayersPanel() {
         <p className="small faint layer-note">
           Tip: click a layer on the preview to select it. Hold Shift to add to the selection.
         </p>
+      </div>
+
+      {/* Markers: named, coloured cues with a real list. Before this they were
+          anonymous ticks you could only add and jump between. */}
+      <div className="panel-section">
+        <div className="panel-head-row">
+          <div className="panel-label">Markers</div>
+          <button className="btn sm ghost" onClick={addMarkerAtPlayhead} title="Add or remove a marker at the playhead (Shift+M)">
+            + At playhead
+          </button>
+        </div>
+        {project.markers.length === 0 ? (
+          <p className="small faint">No markers yet. Press Shift+M or “+ At playhead” to drop one, then name it here.</p>
+        ) : (
+          <div className="marker-list">
+            {project.markers.map((m) => (
+              <div key={m.t} className="marker-row">
+                <button className="marker-time mono small" onClick={() => setTime(m.t)}
+                  title={`Jump to ${formatTime(m.t)}`} aria-label={`Jump to marker ${formatTime(m.t)}`}>
+                  {formatTime(m.t)}
+                </button>
+                <input className="input marker-name" value={m.name ?? ''} placeholder="Name (optional)"
+                  aria-label={`Marker name at ${formatTime(m.t)}`}
+                  onChange={(e) => useStore.getState().updateMarker(m.t, { name: e.target.value })} />
+                <div className="marker-colors" role="group" aria-label="Marker colour">
+                  {MARKER_COLORS.map((c) => (
+                    <button key={c} className={`marker-dot${(m.color ?? MARKER_COLORS[0]) === c ? ' active' : ''}`}
+                      style={{ background: c }} aria-label={`Colour ${c}`} aria-pressed={(m.color ?? MARKER_COLORS[0]) === c}
+                      onClick={() => useStore.getState().updateMarker(m.t, { color: c })} />
+                  ))}
+                </div>
+                <button className="icon-btn" onClick={() => useStore.getState().removeMarker(m.t)}
+                  title="Remove marker" aria-label={`Remove marker at ${formatTime(m.t)}`}>
+                  <IconTrash />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="panel-section">

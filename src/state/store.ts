@@ -11,12 +11,13 @@ import {
   type DeviceProfile, type PerformanceState, type PowerState, type SafetyPrefs, type TierDecision,
 } from '../lib/deviceProfile';
 import type {
-  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease, StageTool, DrawStroke } from '../types';
+  Asset, Clip, ExportSettings, Project, TabId, Theme, Toast, Track, TrackKind, KeyframeProp, Ease, StageTool, DrawStroke, Marker } from '../types';
 import { makeClip, makeProject, makeTrack, defaultText, defaultExport, CLIP_COLORS, normalizeClip } from '../lib/defaults';
 import { neighbourTrack } from '../lib/layers';
 import { drawRenderer } from '../engine/drawRender';
 import { clamp, clone, projectDuration, uid, evalKeyframes } from '../lib/utils';
 import { resolveStart, overwriteRange } from '../lib/overlap';
+import { migrateMarkers } from '../lib/markers';
 
 const MAX_HISTORY = 80;
 
@@ -142,6 +143,8 @@ interface Store {
   setSettings: (s: Partial<Project['settings']>) => void;
   addMarker: (t: number) => void;
   removeMarker: (t: number) => void;
+  /** Rename / recolour the marker at a time (no-op when none is there). */
+  updateMarker: (t: number, patch: Partial<Omit<Marker, 't'>>) => void;
 
   // ---- assets ----
   addAsset: (a: Asset) => void;
@@ -348,6 +351,9 @@ export const useStore = create<Store>((set, get) => ({
         ...p,
         settings: { ...p.settings, duckDb: p.settings.duckDb ?? -12 },
         tracks: p.tracks.map((t) => ({ ...t, solo: t.solo ?? false, duck: t.duck ?? false, clips: t.clips.map(normalizeClip) })),
+        // Saved projects (IndexedDB restore, samples, backups) may predate
+        // named markers; the migration is idempotent and accepts both shapes.
+        markers: migrateMarkers(p.markers),
       },
       assets: Object.fromEntries(assets.map((a) => [a.id, a])),
       selection: [],
@@ -361,8 +367,23 @@ export const useStore = create<Store>((set, get) => ({
 
   setProjectName: (name) => get().commit((p) => { p.name = name; }),
   setSettings: (s) => get().commit((p) => { p.settings = { ...p.settings, ...s }; }),
-  addMarker: (t) => get().commit((p) => { if (!p.markers.includes(t)) p.markers = [...p.markers, t].sort((a, b) => a - b); }),
-  removeMarker: (t) => get().commit((p) => { p.markers = p.markers.filter((m) => Math.abs(m - t) > 0.01); }),
+  addMarker: (t) => get().commit((p) => {
+    if (!p.markers.some((m) => Math.abs(m.t - t) <= 0.012)) {
+      p.markers = [...p.markers, { t }].sort((a, b) => a.t - b.t);
+    }
+  }),
+  removeMarker: (t) => get().commit((p) => { p.markers = p.markers.filter((m) => Math.abs(m.t - t) > 0.012); }),
+  updateMarker: (t, patch) => get().commit((p) => {
+    const m = p.markers.find((x) => Math.abs(x.t - t) <= 0.012);
+    if (!m) return;
+    if (patch.name !== undefined) {
+      const name = patch.name.trim().slice(0, 80);
+      if (name) m.name = name; else delete m.name;
+    }
+    if (patch.color !== undefined) {
+      if (patch.color) m.color = patch.color; else delete m.color;
+    }
+  }),
 
   addAsset: (a) => set({ assets: { ...get().assets, [a.id]: a }, mediaVersion: get().mediaVersion + 1 }),
   updateAsset: (id, patch) => {

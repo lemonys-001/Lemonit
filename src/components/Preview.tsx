@@ -9,6 +9,7 @@ import { StageOverlay } from './StageOverlay';
 import { IconCrop, IconMask, IconBrush, IconTarget, IconKeyframe, IconAutoKey } from './Icons';
 import { toggleTransformKeyframe } from '../lib/transformActions';
 import { hasTransformKeyAt } from '../lib/keyframeNav';
+import { markerLabel } from '../lib/markers';
 
 const GUIDE_ORDER = ['none', 'thirds', 'safe', 'both'] as const;
 const GUIDE_LABEL = { none: 'Guides off', thirds: 'Rule of thirds', safe: 'Title / action safe', both: 'Thirds + safe areas' } as const;
@@ -200,8 +201,10 @@ export function Preview() {
         >
           <div className="scrubber-track" />
           <div className="scrubber-fill" style={{ width: `${playedPct}%` }} />
-          {project.markers.map((m, i) => (
-            <span key={i} className="scrubber-marker" style={{ left: `${duration > 0 ? (m / duration) * 100 : 0}%` }} title={`Marker at ${formatTime(m, true, fps)}`} />
+          {project.markers.map((m) => (
+            <span key={m.t} className="scrubber-marker"
+              style={{ left: `${duration > 0 ? (m.t / duration) * 100 : 0}%`, ...(m.color ? { background: m.color } : {}) }}
+              title={markerLabel(m, (t) => formatTime(t, true, fps))} />
           ))}
           <div className="scrubber-handle" style={{ left: `${playedPct}%` }} />
         </div>
