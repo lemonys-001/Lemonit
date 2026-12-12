@@ -14,6 +14,7 @@
     "test:graphs": "node scripts/test-wasm.mjs --graphs",
     "test:store": "node scripts/test-store.mjs",
     "test:gizmo": "node scripts/test-gizmo.mjs",
+    "test:export": "node scripts/test-export.mjs",
     "test:editing": "node scripts/test-editing.mjs",
     "test:create": "node scripts/test-create.mjs",
     "test:grade": "node scripts/test-grade.mjs",

@@ -7,7 +7,7 @@
  *    otherwise an FFmpeg-side audio graph.
  */
 import type { Asset, ExportSettings, Project } from '../types';
-import { buildFFmpegGraph, extForAsset } from './exportGraph';
+import { buildFFmpegGraph, extForAsset, inputsToWrite } from './exportGraph';
 import { getFFmpeg, execFFmpeg, ffWrite, ffReadBlob, ffCleanup, terminateFFmpeg, ffmpegLogTail } from './ffmpeg';
 import { renderTimelineAudio, clearAudioCache, type AudioRenderResult } from './audioRender';
 import { ExportFrameSource } from './frameSource';
@@ -307,10 +307,15 @@ async function runFFmpegExport(req: ExportRequest, dims: { width: number; height
     });
 
     // ---- write media inputs ----
+    //
+    // Every graph input that points at an asset must be written, whatever its
+    // `kind`. Stills used to be tagged `'image'` while this loop only handled
+    // `'media'`, so a still on the timeline produced
+    // "media_…png: No such file or directory" and the whole export died.
     onProgress('Loading media', 0.16);
-    for (const inp of graph.inputs) {
+    for (const inp of inputsToWrite(graph.inputs)) {
       checkAbort(signal);
-      if (inp.kind === 'media' && inp.assetId) {
+      if (inp.assetId) {
         const asset = assets[inp.assetId];
         if (!asset) continue;
         if (asset.kind === 'lut') {

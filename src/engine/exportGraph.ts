@@ -135,6 +135,20 @@ function kfExpr(kfs: { t: number; v: number }[], base: number, start: number, sc
   return `if(lt(t,${n(first.t + start)}),${n(first.v * scale)},${val(0)})+${offsetExpr}`;
 }
 
+/**
+ * Graph inputs whose bytes must be copied into the FFmpeg virtual FS before
+ * `exec`. The rule is "carries an assetId", not "is a video": stills are tagged
+ * `kind: 'image'` and LUTs ride along as media, and the wasm process cannot read
+ * IndexedDB, so anything asset-backed that is skipped surfaces as
+ * "media_…: No such file or directory" from deep inside FFmpeg.
+ *
+ * Text, bake frames and the audio mix are produced by the app itself and are
+ * written by dedicated steps in the exporter.
+ */
+export function inputsToWrite(inputs: GraphInput[]): GraphInput[] {
+  return inputs.filter((inp) => !!inp.assetId);
+}
+
 export function buildFFmpegGraph(opts: GraphOptions): GraphResult {
   const { assets, width: W, height: H, fps, format, quality, bitrateMbps } = opts;
   const project = offsetProject(opts.project, opts.rangeStart);
